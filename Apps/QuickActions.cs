@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using AmpzDesktopBooster.Desktops;
 using AmpzDesktopBooster.Interop;
@@ -84,16 +85,32 @@ public static class QuickActions
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = folder };
         psi.ArgumentList.Add("--open");
         psi.ArgumentList.Add(folder);
+        // MediaTagger es multi-instancia: cada lanzamiento abre una ventana NUEVA. Si ya había una en
+        // este escritorio, esperar "la primera de MediaTagger" la encontraba al instante (~130ms) y le
+        // daba el foco a la VIEJA; la nueva nacía ~600ms después, sin foco. Medido con log a archivo.
+        // Por eso se fotografían las existentes ANTES de lanzar y sólo se espera una que no esté ahí.
+        var existing = new HashSet<IntPtr>();
+        WindowMethods.FindVisible(hwnd =>
+        {
+            if (IsMediaTagger(hwnd)) existing.Add(hwnd);
+            return false; // recorre todas
+        });
+
         try { UnelevatedLauncher.Start(psi); }
         catch { return; }
 
-        // El stub de Velopack relanza current\MediaTagger.exe: mismo nombre de proceso.
-        if (Shell.Desktops is not { } desktops) return;
-        int current = desktops.Current;
+        if (Shell.Desktops is null) return;
+        int current = Shell.Desktops.Current;
         WindowFocuser.FocusWhenReady(hwnd =>
-            WindowMethods.ProcessNameOf(hwnd).Equals("MediaTagger.exe", StringComparison.OrdinalIgnoreCase)
+            !existing.Contains(hwnd) && IsMediaTagger(hwnd)
             && VirtualDesktopAccessor.GetWindowDesktopNumber(hwnd) == current,
             retries: 60); // ~7s: un arranque en frío de MediaTagger (stub + WPF) pasa los 3s del default
-
     }
+
+    /// <summary>
+    /// Ventana de MediaTagger. El stub de Velopack relanza current\MediaTagger.exe: mismo nombre de
+    /// proceso, así que alcanza con el nombre.
+    /// </summary>
+    private static bool IsMediaTagger(IntPtr hwnd) =>
+        WindowMethods.ProcessNameOf(hwnd).Equals("MediaTagger.exe", StringComparison.OrdinalIgnoreCase);
 }
