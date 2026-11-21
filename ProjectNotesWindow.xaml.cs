@@ -246,14 +246,16 @@ public partial class ProjectNotesWindow : Window
         };
     }
 
-    /// <summary>El filtro matchea título, CONTENIDO, espacio o contexto (case-insensitive).</summary>
+    /// <summary>
+    /// El filtro matchea título, CONTENIDO, espacio o contexto (case-insensitive), palabra por palabra
+    /// (<see cref="SearchQuery"/>): cada una en alguno de esos campos. El contenido se lee sólo si hay
+    /// algo tipeado, como antes: con el buscador vacío no hace falta abrir cada nota.
+    /// </summary>
     private void AddIfMatch(Row row, string filter)
     {
         if (filter == ""
-            || Has(row.Title) || Has(row.Project) || Has(row.Module) || Has(ContentOf(row)))
+            || SearchQuery.Matches(filter, row.Title, row.Project, row.Module, ContentOf(row)))
             NoteList.Items.Add(row);
-
-        bool Has(string s) => s.Contains(filter, StringComparison.OrdinalIgnoreCase);
     }
 
     private string ContentOf(Row row) => row.Kind switch

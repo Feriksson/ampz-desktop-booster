@@ -318,6 +318,7 @@ public partial class ProjectPathsWindow : Window
     /// </summary>
     private IEnumerable<Row> PoolRows(PathPool pool, RowScope scope, string filter)
     {
+        var terms = SearchQuery.Terms(filter);
         string? own = OwnDefault;
         string? parent = ParentDefault;
 
@@ -332,11 +333,10 @@ public partial class ProjectPathsWindow : Window
             var e = entries[i];
             // El filtro matchea el título O el Espacio/Contexto dueño de la fila: con la búsqueda en
             // todos los espacios, "geo" tiene que traer TODO lo de Geocontrol aunque ningún título lo
-            // diga. Son los mismos textos que muestran las columnas, así que lo que matchea se ve.
-            if (filter != ""
-                && !e.Title.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                && !project.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                && !module.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            // diga. Son los mismos textos que muestran las columnas, así que lo que matchea se ve. Palabra
+            // por palabra (SearchQuery): "geo jira" trae el Jira de Geocontrol, una por el espacio y la
+            // otra por el título.
+            if (!SearchQuery.Matches(terms, e.Title, project, module))
                 continue;
 
             bool isOwn = own is not null && e.Path == own;

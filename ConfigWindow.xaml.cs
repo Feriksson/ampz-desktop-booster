@@ -1813,7 +1813,7 @@ public partial class ConfigWindow : Window
     /// </summary>
     private void RefreshVars()
     {
-        string filter = VarFilterBox.Text.Trim();
+        var terms = SearchQuery.Terms(VarFilterBox.Text);
         var entries = _projects.PeekVariables(_scope);
         string? def = _projects.GetScopeDefault(_scope);
 
@@ -1823,10 +1823,7 @@ public partial class ConfigWindow : Window
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i];
-            if (filter != "" &&
-                !e.Title.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                !e.Path.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                continue;
+            if (!SearchQuery.Matches(terms, e.Title, e.Path)) continue;
 
             rows.Add(new VarRow(i, e.Title, e.Path,
                 def is not null && string.Equals(e.Path, def, StringComparison.OrdinalIgnoreCase),
@@ -2254,7 +2251,7 @@ public partial class ConfigWindow : Window
     /// </summary>
     private void RefreshCmds()
     {
-        string filter = CmdFilterBox.Text.Trim();
+        var terms = SearchQuery.Terms(CmdFilterBox.Text);
         var entries = _projects.PeekServices(_scope);
         var duplicated = _projects.Ports.Duplicates();
 
@@ -2264,13 +2261,7 @@ public partial class ConfigWindow : Window
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i];
-            if (filter != "" &&
-                !e.Title.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                !e.Command.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                !e.WorkDir.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                !e.Url.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                !e.Port.ToString().Contains(filter))
-                continue;
+            if (!SearchQuery.Matches(terms, e.Title, e.Command, e.WorkDir, e.Url, e.Port.ToString())) continue;
 
             rows.Add(new CmdRow(i, e.Title, e.Command, e.WorkDir, e.Port, e.Url,
                 ServiceLauncher.IsGroupLaunchable(e),

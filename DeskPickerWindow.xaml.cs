@@ -73,14 +73,11 @@ public partial class DeskPickerWindow : Window
 
     private void RefreshList()
     {
-        string filter = FilterBox.Text.Trim();
+        var terms = SearchQuery.Terms(FilterBox.Text);
         DeskList.Items.Clear();
         foreach (var r in _all)
         {
-            if (filter == ""
-                || r.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                || r.Project.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                || r.Module.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            if (SearchQuery.Matches(terms, r.Name, r.Project, r.Module))
                 DeskList.Items.Add(r);
         }
         EmptyHint.Visibility = _all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

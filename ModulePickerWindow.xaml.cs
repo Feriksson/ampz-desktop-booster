@@ -73,12 +73,12 @@ public partial class ModulePickerWindow : Window
 
     private void RefreshList()
     {
-        string filter = FilterBox.Text.Trim();
+        var terms = SearchQuery.Terms(FilterBox.Text);
         ModuleList.Items.Clear();
 
         var modules = _store.GetModules(_project);
         foreach (var m in modules.OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase))
-            if (filter == "" || m.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            if (SearchQuery.Matches(terms, m.Name))
                 ModuleList.Items.Add(new Row(m.Name, m.Color, _dynamicDesks.OpenKeyFor(_project, m.Name)));
 
         EmptyHint.Visibility = modules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

@@ -456,17 +456,12 @@ public partial class ServicesWindow : Window
     /// El filtro matchea cualquiera de los campos de la entrada (título, comando, directorio, URL,
     /// puerto) O el Espacio/Contexto dueño de la fila — igual que Variables: con la búsqueda en otros
     /// espacios, "geo" tiene que traer TODO lo de Geocontrol aunque ningún comando lo diga. Son los
-    /// mismos textos que muestran las columnas, así que lo que matchea se ve.
+    /// mismos textos que muestran las columnas, así que lo que matchea se ve. Palabra por palabra
+    /// (<see cref="SearchQuery"/>): cada una en alguno de esos campos.
     /// </summary>
     private static bool Matches(ServiceEntry e, string filter, string project, string module) =>
         filter == ""
-        || e.Title.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || e.Command.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || e.WorkDir.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || e.Url.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || e.Port.ToString().Contains(filter)
-        || project.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || module.Contains(filter, StringComparison.OrdinalIgnoreCase);
+        || SearchQuery.Matches(filter, e.Title, e.Command, e.WorkDir, e.Url, e.Port.ToString(), project, module);
 
     /// <summary>Fila-rótulo (divisor de "otros espacios"). No es operable (ver estilo en el XAML).</summary>
     private static Row SeparatorRow(string text) => new()
