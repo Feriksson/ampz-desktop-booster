@@ -122,7 +122,7 @@ public sealed class HotkeyRouter
     // Virtual-keys de las F que ruteamos (F1..F12 = 0x70..0x7B; backtick = 0xC0; barra /? = 0xBF).
     // F7 (Pin Manager) y F8 (Restricciones) SE QUITARON: eran popups de gestión compleja que hoy
     // viven mejor en la Config (pestañas Anclajes y Protecciones). Esas teclas quedan libres.
-    private const int VK_F2 = 0x71, VK_F3 = 0x72, VK_F5 = 0x74, VK_F6 = 0x75,
+    private const int VK_F1 = 0x70, VK_F2 = 0x71, VK_F3 = 0x72, VK_F5 = 0x74, VK_F6 = 0x75,
                       VK_F9 = 0x78, VK_F11 = 0x7A, VK_F12 = 0x7B,
                       VK_OEM_3 = 0xC0, VK_OEM_2 = 0xBF;
 
@@ -176,6 +176,7 @@ public sealed class HotkeyRouter
         {
             switch (vk)
             {
+                case VK_F1:    QuickActions.OpenMediaTaggerInExplorerPath(); break;
                 case VK_F2:    ShowAbrirCon();                          break;
                 case VK_F3:    new EnvVarsWindow().ShowFocused();       break;
                 case VK_F5:    new DockerWindow().ShowFocused();        break;

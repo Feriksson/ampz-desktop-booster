@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using AmpzDesktopBooster.Desktops;
 using AmpzDesktopBooster.Interop;
+using AmpzDesktopBooster.Services;
+using AmpzDesktopBooster.Services.Localization;
 
 namespace AmpzDesktopBooster.Apps;
 
@@ -60,5 +62,38 @@ public static class QuickActions
     {
         try { Shell.OpenInDir(ExplorerContext.GetCurrentTargetPath()); }
         catch { }
+    }
+
+    /// <summary>
+    /// Win+F1: abre MediaTagger con la RUTA ACTUAL del Explorer (<c>--open "&lt;carpeta&gt;"</c>,
+    /// el contrato de línea de comandos de MediaTagger). Mismo criterio que Win+` y Win+F2: una sola
+    /// carpeta, la que se está mirando, sin importar lo seleccionado. Sale DE-elevado como todo lo
+    /// que lanza la app, y como la ventana la crea otro proceso, se le fuerza el foreground al
+    /// aparecer en este escritorio. La ruta es la del instalador (Velopack, por usuario).
+    /// </summary>
+    public static void OpenMediaTaggerInExplorerPath()
+    {
+        string? exe = AppDetector.FirstExisting(@"%LOCALAPPDATA%\MediaTagger\MediaTagger.exe");
+        if (exe is null)
+        {
+            Toasts.Error("MediaTagger", Loc.T("Router.MediaTaggerMissing"));
+            return;
+        }
+
+        string folder = ExplorerContext.GetCurrentTargetPath();
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = folder };
+        psi.ArgumentList.Add("--open");
+        psi.ArgumentList.Add(folder);
+        try { UnelevatedLauncher.Start(psi); }
+        catch { return; }
+
+        // El stub de Velopack relanza current\MediaTagger.exe: mismo nombre de proceso.
+        if (Shell.Desktops is not { } desktops) return;
+        int current = desktops.Current;
+        WindowFocuser.FocusWhenReady(hwnd =>
+            WindowMethods.ProcessNameOf(hwnd).Equals("MediaTagger.exe", StringComparison.OrdinalIgnoreCase)
+            && VirtualDesktopAccessor.GetWindowDesktopNumber(hwnd) == current,
+            retries: 60); // ~7s: un arranque en frío de MediaTagger (stub + WPF) pasa los 3s del default
+
     }
 }
