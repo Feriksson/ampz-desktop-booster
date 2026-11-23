@@ -131,6 +131,7 @@ public partial class ShortcutsHelperWindow : Window
         ($"§{Loc.T("Helper.SectionExplorer")}", ""),
         ("Win + `",               Loc.T("Helper.Terminal")),
         ("Win + F2",              Loc.T("Helper.OpenWith")),
+        ("Win + F1",              Loc.T("Helper.MediaTagger")),
         ("Win + F11",             Loc.T("Helper.Downloads")),
         ("", ""),
         ($"§{Loc.T("Helper.SectionSystem")}", ""),
