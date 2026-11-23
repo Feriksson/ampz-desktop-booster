@@ -56,14 +56,11 @@ public partial class DockerWindow : Window
 
     private void ApplyFilter()
     {
-        string f = FilterBox.Text.Trim();
-        ContainersList.ItemsSource = f == ""
+        // Palabra por palabra (SearchQuery): "postgres up" trae el contenedor de postgres que está corriendo.
+        var terms = SearchQuery.Terms(FilterBox.Text);
+        ContainersList.ItemsSource = terms.Length == 0
             ? _all
-            : _all.Where(c =>
-                c.Name.Contains(f, System.StringComparison.OrdinalIgnoreCase) ||
-                c.Image.Contains(f, System.StringComparison.OrdinalIgnoreCase) ||
-                c.Status.Contains(f, System.StringComparison.OrdinalIgnoreCase) ||
-                c.ExposedPorts.Contains(f, System.StringComparison.OrdinalIgnoreCase)).ToList();
+            : _all.Where(c => SearchQuery.Matches(terms, c.Name, c.Image, c.Status, c.ExposedPorts)).ToList();
         ContainersList.Items.Refresh();
     }
 

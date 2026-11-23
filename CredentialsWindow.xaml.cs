@@ -228,12 +228,18 @@ public partial class CredentialsWindow : Window
     private bool Matches(Credential c, string project, string module, string filter)
     {
         if (filter == "") return true;
-        bool Has(string s) => s.Contains(filter, StringComparison.CurrentCultureIgnoreCase);
-        return Has(c.Title) || Has(c.User) || Has(c.Url) || Has(project) || Has(module)
-            || Has(_creds.OwnerName(c.OwnerId))
-            || c.Fields.Any(f => Has(f.Name))
-            || (c.Provider != CredentialProvider.None && Has(CredentialLabels.Provider(c.Provider)))
-            || c.SignInWith.Any(id => _titles.TryGetValue(id, out var t) && Has(t));
+        // CADA palabra tiene que aparecer en alguno de estos campos (pueden caer en campos distintos):
+        // "resend gmail" trae Resend por su título y por la cuenta con la que entra. Mismo criterio que
+        // SearchQuery, escrito acá a mano porque los campos incluyen colecciones (campos, vínculos).
+        return SearchQuery.Terms(filter).All(term =>
+        {
+            bool Has(string s) => s.Contains(term, StringComparison.CurrentCultureIgnoreCase);
+            return Has(c.Title) || Has(c.User) || Has(c.Url) || Has(project) || Has(module)
+                || Has(_creds.OwnerName(c.OwnerId))
+                || c.Fields.Any(f => Has(f.Name))
+                || (c.Provider != CredentialProvider.None && Has(CredentialLabels.Provider(c.Provider)))
+                || c.SignInWith.Any(id => _titles.TryGetValue(id, out var t) && Has(t));
+        });
     }
 
     /// <summary>

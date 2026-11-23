@@ -49,12 +49,12 @@ public partial class EnvVarsWindow : Window
 
     private void RefreshList()
     {
-        string f = FilterBox.Text.Trim();
+        // Palabra por palabra (SearchQuery): cada una en el nombre o en el valor.
+        var terms = SearchQuery.Terms(FilterBox.Text);
         VarsList.Items.Clear();
         foreach (var p in _all)
         {
-            if (f == "" || p.Key.Contains(f, StringComparison.OrdinalIgnoreCase)
-                        || p.Value.Contains(f, StringComparison.OrdinalIgnoreCase))
+            if (SearchQuery.Matches(terms, p.Key, p.Value))
                 VarsList.Items.Add(p);
         }
         if (VarsList.Items.Count > 0) VarsList.SelectedIndex = 0;

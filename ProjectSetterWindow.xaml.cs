@@ -83,11 +83,13 @@ public partial class ProjectSetterWindow : Window
 
     private void RefreshList()
     {
-        string filter = FilterBox.Text.Trim();
+        // Palabra por palabra (SearchQuery). Lo que se CREA si no se elige ninguno sigue siendo el texto
+        // crudo del buscador (ver Confirm), no las palabras.
+        var terms = SearchQuery.Terms(FilterBox.Text);
         HistoryList.Items.Clear();
         foreach (var p in _store.GetHistory())
         {
-            if (filter == "" || p.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            if (SearchQuery.Matches(terms, p))
                 HistoryList.Items.Add(new Row(p, _dynamicDesks.CountOpenModules(p)));
         }
     }

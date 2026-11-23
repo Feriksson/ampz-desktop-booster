@@ -230,17 +230,14 @@ public partial class TaskPickerWindow : Window
         LoadingHint.Text = hint;
     }
 
-    private bool Matches(Row r, string filter) =>
-        filter == ""
-        || r.Task.Title.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || r.Task.Identifier.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || r.Task.AccountName.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || (r.Task.Project ?? "").Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || (r.Task.Stage   ?? "").Contains(filter, StringComparison.OrdinalIgnoreCase);
+    // Palabra por palabra (SearchQuery): "login geo" trae la tarea de login del proyecto Geocontrol.
+    private static bool Matches(Row r, string[] terms) =>
+        SearchQuery.Matches(terms, r.Task.Title, r.Task.Identifier, r.Task.AccountName, r.Task.Project, r.Task.Stage);
 
     private void RefreshList()
     {
         string filter = FilterBox.Text.Trim();
+        var terms = SearchQuery.Terms(filter);
         _visibleRows.Clear();
 
         // Web + personales en el MISMO listado filtrable, pero AGRUPADAS por estado.
@@ -254,7 +251,7 @@ public partial class TaskPickerWindow : Window
         // orden entre aperturas) → vencimiento (dentro del grupo, lo que vence antes va arriba;
         // las sin fecha al final) → título (desempate final estable).
         var visible = _webRows.Concat(_customRows)
-            .Where(r => Matches(r, filter))
+            .Where(r => Matches(r, terms))
             .OrderBy(r => r.GroupOrder)
             .ThenBy(r => r.GroupLabel, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(r => r.Task.DueDate ?? DateTimeOffset.MaxValue)

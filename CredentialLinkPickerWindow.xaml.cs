@@ -84,9 +84,11 @@ public partial class CredentialLinkPickerWindow : Window
     private void Refresh()
     {
         string filter = FilterBox.Text.Trim();
+        // Cada palabra en algún lado del pajar (título, usuario, dónde vive), en cualquier orden.
+        var terms = SearchQuery.Terms(filter);
         var shown = filter == ""
             ? _all
-            : _all.Where(i => i.Haystack.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
+            : _all.Where(i => SearchQuery.Matches(terms, StringComparison.CurrentCultureIgnoreCase, new[] { i.Haystack })).ToList();
 
         ResultList.ItemsSource = shown;
         if (shown.Count > 0) ResultList.SelectedIndex = 0;

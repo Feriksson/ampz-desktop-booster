@@ -82,14 +82,12 @@ public partial class SendWindowPickerWindow : Window
 
     private void Refresh()
     {
-        string f = FilterBox.Text.Trim();
+        // Palabra por palabra (SearchQuery): cada una en el nombre, el espacio o la tarea del desk.
+        var terms = SearchQuery.Terms(FilterBox.Text);
         DeskList.Items.Clear();
         foreach (var r in _all)
         {
-            if (f == "" || r.Name.Contains(f, StringComparison.OrdinalIgnoreCase)
-                        || (r.Project ?? "").Contains(f, StringComparison.OrdinalIgnoreCase)
-                        || (r.TaskTitle ?? "").Contains(f, StringComparison.OrdinalIgnoreCase)
-                        || (r.TaskId ?? "").Contains(f, StringComparison.OrdinalIgnoreCase))
+            if (SearchQuery.Matches(terms, r.Name, r.Project, r.TaskTitle, r.TaskId))
                 DeskList.Items.Add(r);
         }
         if (DeskList.Items.Count > 0) DeskList.SelectedIndex = 0;
