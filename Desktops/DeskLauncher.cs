@@ -45,7 +45,7 @@ public static class DeskLauncher
     /// Tras crear, asienta la sesión (espacio+contexto del desk YA es éste, no el de origen) y salta
     /// ahí. NADA MÁS: antes además auto-lanzaba los servicios "levantar todo" del scope, y se RETIRÓ
     /// a pedido del usuario — abrir un escritorio no tiene que disparar procesos por su cuenta. Para
-    /// levantar lo básico está el re-press de Win+Numpad+ (o Ctrl+Enter en Servicios).
+    /// levantar lo básico está el re-press de Win+Shift+Numpad* (o Ctrl+Enter en Servicios).
     /// </summary>
     public static LauncherOpenResult Open(DesktopService desktops, ProjectStore projects,
         DesktopConfig catalog, DynamicDeskStore dynamic, string project, string module, out int deskIndex)

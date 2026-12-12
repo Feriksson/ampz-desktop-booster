@@ -19,7 +19,7 @@ using AmpzDesktopBooster.Services.Localization;
 namespace AmpzDesktopBooster;
 
 /// <summary>
-/// Servicios del espacio/contexto — la Win+Numpad+ (Add). Qué hay que levantar para laburar acá, y
+/// Servicios del espacio/contexto — la Win+Shift+Numpad* (antes Win+Numpad+). Qué hay que levantar para laburar acá, y
 /// qué está levantado AHORA.
 ///
 /// Sucede al viejo popup de Puertos, que modelaba el PUERTO (la consecuencia) en vez del SERVICIO, y

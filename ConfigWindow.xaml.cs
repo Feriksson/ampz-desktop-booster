@@ -2209,7 +2209,7 @@ public partial class ConfigWindow : Window
     // fila del contenido, porque un servicio tiene cuatro campos y una variable dos.
     //
     // Qué NO hay acá, y por qué: no se LANZA nada. Config es donde se define lo que hay; lanzar es
-    // la ventana del atajo (Win+Numpad+), que además tiene el estado vivo 🟢/⚪ para saber qué está
+    // la ventana del atajo (Win+Shift+Numpad*), que además tiene el estado vivo 🟢/⚪ para saber qué está
     // arriba. Un botón "lanzar" acá te haría arrancar servicios sin ver si ya corrían.
 
     /// <summary>Un servicio del scope elegido. <see cref="PoolIndex"/> es su índice REAL en la pool.</summary>

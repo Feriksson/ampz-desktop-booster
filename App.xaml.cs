@@ -54,8 +54,10 @@ public partial class App : Application
     private DesktopConfig _desktopConfig = new();
     private Apps.AppsConfig _appsConfig = new();
     private ConfigWindow? _configWindow;
-    // El playbooker abierto (Win+Shift+Numpad−). Instancia única, como la config: ver ShowPlaybook.
+    // El playbooker abierto (Win+Shift+Numpad+). Instancia única, como la config: ver ShowPlaybook.
     private PlaybookWindow? _playbookWindow;
+    // El buscador de conceptos abierto (Win+Numpad+). Instancia única y TOGGLE: ver ToggleConceptLookup.
+    private ConceptLookupWindow? _conceptLookupWindow;
 
     // La barra. Se guarda porque la config le avisa cambios (la marca) DESPUÉS del arranque, y
     // ShowConfig no la recibe por parámetro.
@@ -260,8 +262,10 @@ public partial class App : Application
         bar.OnTaskWidgetClicked = () => _router.ShowTaskDetail();
         // Win+NumpadDel abre la MISMA config que el tray (instancia única; si ya está, la trae al frente).
         _router.OpenConfig = () => bar.OpenConfig?.Invoke();
-        // Win+Shift+Numpad−: el playbooker (jugar la biblioteca de conocimiento).
+        // Win+Shift+Numpad+: el playbooker (jugar la biblioteca de conocimiento).
         _router.ShowPlaybook = ShowPlaybook;
+        // Win+Numpad+: el buscador de conceptos (consulta rápida sobre la misma biblioteca).
+        _router.ToggleConceptLookup = ToggleConceptLookup;
 
         // Widget de atención (dots por desk que reclama). App es el TRADUCTOR: convierte el estado del
         // servicio (Pending: desk→nivel) en lo que la barra pinta (idx + nombre + urgencia + espacio).
@@ -547,7 +551,7 @@ public partial class App : Application
             a.StartsWith("http", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Win+Shift+Numpad−: MUESTRA el playbooker. Instancia única; si ya existe —minimizado, tapado
+    /// Win+Shift+Numpad+: MUESTRA el playbooker. Instancia única; si ya existe —minimizado, tapado
     /// por otra ventana o en otro escritorio— lo trae acá, al frente y con foco. El atajo ya NO lo
     /// cierra nunca (antes lo cerraba desde la búsqueda): desde que la ventana se puede minimizar y
     /// vive detrás de las demás, apretar la tecla significa "mostrame el playbook", y una tecla suelta
@@ -590,6 +594,31 @@ public partial class App : Application
         // No es Topmost: un modal efímero que hubiera quedado abierto (Variables, un picker) la
         // taparía. Ver CloseEphemeralWindows.
         WindowActivation.CloseEphemeralWindows(_playbookWindow);
+    }
+
+    /// <summary>
+    /// Win+Numpad+: abre el buscador de conceptos o, si ya está abierto, lo CIERRA (toggle, como el
+    /// Shortcuts Helper). A diferencia del playbooker es un popup EFÍMERO de consulta: Topmost y con
+    /// el ShowFocused por defecto, que lo cierra al perder el foco — se abre, se lee y se va. Vive acá
+    /// y no en el router por lo mismo que el playbooker: la base de conocimiento es de App.
+    ///
+    /// Corre en el hilo de UI: el router ya difirió al Dispatcher antes de invocar esto.
+    /// </summary>
+    private void ToggleConceptLookup()
+    {
+        if (_conceptLookupWindow is not null)
+        {
+            _conceptLookupWindow.Close(); // su Closing limpia la referencia
+            return;
+        }
+        if (_knowledge is null) return; // sólo antes de terminar de arrancar: no hay hotkeys todavía
+
+        var opened = new ConceptLookupWindow(_knowledge);
+        _conceptLookupWindow = opened;
+        // Se suelta en Closing y no en Closed: entre uno y otro la ventana "se está cerrando" (p. ej. la
+        // cerró perder el foco) y un Close() del re-press en ese tramo tira InvalidOperationException.
+        opened.Closing += (_, _) => { if (ReferenceEquals(_conceptLookupWindow, opened)) _conceptLookupWindow = null; };
+        opened.ShowFocused();
     }
 
     /// <summary>Abre la ventana de configuración (instancia única — si ya está, la trae al frente).</summary>

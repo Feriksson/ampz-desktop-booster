@@ -138,7 +138,7 @@ public static class ServiceLauncher
     /// <summary>
     /// Arranca todo lo AUTO-START y todavía no arriba de un conjunto de pools (scope propio + los
     /// heredados), en una sola tanda: procesos primero, URLs después. Es el corazón de "levantar lo
-    /// básico" — lo usa <c>ServicesWindow.LaunchMissing</c> (Win+Numpad+ re-press, Ctrl+Enter). El
+    /// básico" — lo usa <c>ServicesWindow.LaunchMissing</c> (Win+Shift+Numpad* re-press, Ctrl+Enter). El
     /// launcher de escritorios dinámicos (Win+NumpadEnter) también lo disparaba al crear el desk; eso
     /// se RETIRÓ a pedido del usuario (abrir un escritorio ya no lanza nada por su cuenta).
     ///

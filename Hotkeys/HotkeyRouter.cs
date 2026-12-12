@@ -22,11 +22,13 @@ namespace AmpzDesktopBooster.Hotkeys;
 ///                      MAIN / CONSOLES / MISCS · 4..9 quedan libres para los desks dinámicos.
 ///   Win+Shift+(nav)  → mandar ventana activa ahí + seguir
 ///   Win+NumpadEnter  → LAUNCHER: crea/reutiliza el desk de un espacio+contexto (o lo cierra, en re-press)
-///   Win+Shift+Numpad− → Playbooker (jugar una biblioteca de conocimiento; ver PlaybookWindow)
 ///   Win+NumpadMult   → Variables del espacio/global (Paths Manager) — re-press dispara el predeterminado
+///   Win+Shift+NumpadMult → Servicios del espacio/contexto/global — re-press levanta lo que falte
+///   Win+NumpadAdd    → Buscador de conceptos de la biblioteca de conocimiento (ConceptLookupWindow)
+///   Win+Shift+NumpadAdd → Playbooker (jugar una biblioteca de conocimiento; ver PlaybookWindow)
 ///   Win+NumpadDiv    → Notes
 ///   Win+Shift+NumpadDiv → Credenciales del espacio/contexto/global (CredentialsWindow)
-///   Win+NumpadSub    → Send-window picker (mandar la ventana activa a un desk elegido)
+///   Win+NumpadSub    → Send-window picker (mandar la ventana activa a un desk elegido; con Shift, igual)
 ///
 /// Corre headless: el feedback visual lo dispara el DesktopChangeListener, no este router.
 /// </summary>
@@ -84,7 +86,7 @@ public sealed class HotkeyRouter
     // re-press con CUALQUIERA de los dos abierto cierra el launcher (y el desk actual, si es dinámico).
     private ProjectSetterWindow? _setterWindow;
     private ModulePickerWindow? _moduleWindow;
-    // Popup de SERVICIOS abierto (Win+Numpad+). Instancia única y DESK-AWARE, igual que Variables: el
+    // Popup de SERVICIOS abierto (Win+Shift+Numpad*). Instancia única y DESK-AWARE, igual que Variables: el
     // re-press sólo "levanta lo que falta" si seguís en el MISMO desk con el que se abrió — si
     // navegaste, el scope cambió y disparar los servicios del desk viejo sería justo el bug.
     // (Antes era scope GLOBAL y no dependía del desk: eso era el catálogo de puertos, no los servicios.)
@@ -113,11 +115,18 @@ public sealed class HotkeyRouter
     public Action? OpenConfig { get; set; }
 
     /// <summary>
-    /// Abre o trae al frente el playbooker (Win+Shift+Numpad−; nunca lo cierra). Lo inyecta <c>App</c>, igual
+    /// Abre o trae al frente el playbooker (Win+Shift+Numpad+; nunca lo cierra). Lo inyecta <c>App</c>, igual
     /// que <see cref="OpenConfig"/>: la instancia única y la biblioteca de conocimiento viven allá, y
     /// el router no tiene por qué conocer ese dominio para rutear una tecla.
     /// </summary>
     public Action? ShowPlaybook { get; set; }
+
+    /// <summary>
+    /// Abre el buscador de conceptos (Win+Numpad+) o, si ya está abierto, lo CIERRA (toggle, como el
+    /// Shortcuts Helper). Lo inyecta <c>App</c> por lo mismo que <see cref="ShowPlaybook"/>: la base de
+    /// conocimiento vive allá y el router sólo rutea la tecla.
+    /// </summary>
+    public Action? ToggleConceptLookup { get; set; }
 
     // Virtual-keys de las F que ruteamos (F1..F12 = 0x70..0x7B; backtick = 0xC0; barra /? = 0xBF).
     // F7 (Pin Manager) y F8 (Restricciones) SE QUITARON: eran popups de gestión compleja que hoy
@@ -320,9 +329,9 @@ public sealed class HotkeyRouter
         // ── Win + … ──
         switch (e.Key)
         {
-            // Win+Shift+Numpad− → playbooker (antes NumpadClear pelado; movido a pedido del usuario).
-            // Va ANTES del de abajo: sin el guard de Shift, el combo caía en el send-window picker.
-            case NumpadKey.Subtract when e.Shift: ShowPlaybook?.Invoke(); return;
+            // Win+(Shift+)Numpad− → send-window picker. El playbooker vivió un tiempo en Win+Shift+Numpad−
+            // y se mudó a Win+Shift+Numpad+ (2026-12, a pedido del usuario): sin guard de Shift, el
+            // combo con Shift vuelve a caer acá, como antes de esa mudanza.
             case NumpadKey.Subtract: ShowSendWindowPicker();  return; // Win+NumpadSub (antes Win+NumpadDel)
             case NumpadKey.Enter:    ShowProjectSetter();     return; // launcher: abre/cierra desks dinámicos
             // Win+NumpadDot (contexto en el desk actual) SE RETIRÓ con los escritorios dinámicos: el
@@ -331,12 +340,18 @@ public sealed class HotkeyRouter
             // La tecla quedó libre y hoy abre la CONFIG (o la trae al frente si ya está abierta):
             // era la única superficie grande de la app a la que sólo se llegaba con el mouse (tray).
             case NumpadKey.Decimal:  OpenConfig?.Invoke();    return; // Win+NumpadDel/Dot
+            // Shift ANTES que el case pelado (mismo motivo que el Divide de abajo). Servicios vivía en
+            // Win+Numpad+ y se mudó acá para dejarle esa tecla —la más cómoda del lado derecho— al
+            // buscador de conceptos, que se usa mucho más seguido.
+            case NumpadKey.Multiply when e.Shift: ShowServices(); return; // Win+Shift+Numpad*
             case NumpadKey.Multiply: ShowProjectPaths();      return;
             // Shift ANTES que el case pelado: el switch no miraba Shift, así que Win+Shift+/ abría Notas
             // por duplicado. Win+Shift+(dígito) sigue siendo "mandar ventana", eso es navegación abajo.
             case NumpadKey.Divide when e.Shift: ShowCredentials(); return;
             case NumpadKey.Divide:   ShowProjectNotes();      return;
-            case NumpadKey.Add:      ShowServices();          return; // Win+Numpad+ (servicios del scope)
+            // Win+Shift+Numpad+ → playbooker (antes Win+Shift+Numpad−, y antes NumpadClear pelado).
+            case NumpadKey.Add when e.Shift: ShowPlaybook?.Invoke(); return;
+            case NumpadKey.Add:      ToggleConceptLookup?.Invoke(); return; // Win+Numpad+ (buscador de conceptos)
             case NumpadKey.D0:       ShowTaskPicker();        return; // Win+NumpadInsert (scancode 0x52)
         }
 
@@ -831,5 +846,6 @@ public sealed class HotkeyRouter
     // los de espacio ocupan las filas media (4-5-6) y superior (7-8-9). Ver DesktopConfig.DefaultManaged.
     //
     // OJO: D5 (Numpad5/Clear) con Win es navegación. El playbooker, que antes vivía en el Numpad5
-    // PELADO, pasó a Win+Shift+Numpad− (2026-11-06): el numpad pelado ya no dispara nada.
+    // PELADO, pasó a Win+Shift+Numpad− (2026-11-06) y después a Win+Shift+Numpad+ (2026-12): el
+    // numpad pelado ya no dispara nada.
 }

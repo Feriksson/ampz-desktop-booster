@@ -687,7 +687,7 @@
 
                         <!-- ── Sub-pestaña COMANDOS (servicios) ──
                              Hasta que existió, los servicios sólo se tocaban desde la ventana del atajo
-                             (Win+Numpad+), que muestra UN scope por vez y sólo edita el propio: corregir un
+                             (Win+Shift+Numpad*), que muestra UN scope por vez y sólo edita el propio: corregir un
                              comando cargado en el scope equivocado era borrarlo y re-tipearlo del otro lado. -->
                         <TabItem x:Name="CmdsSubTab" Style="{StaticResource SubTabItem}"
                                  Header="{loc:Translate Config.CmdsTab}">
@@ -1367,7 +1367,7 @@
         </TabItem>
 
         <!-- ===== Pestaña CONOCIMIENTO =====
-             Todo lo que juega el playbooker (Win+Shift+Numpad−) se administra acá: las bibliotecas (un
+             Todo lo que juega el playbooker (Win+Shift+Numpad+) se administra acá: las bibliotecas (un
              árbol), sus entradas (tarjetas y términos) y las dos listas personales que las cruzan,
              naturalezas e idiomas. Es un dominio aparte del de Espacios/Contextos: no comparten nada.
 

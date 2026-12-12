@@ -11,7 +11,7 @@ namespace AmpzDesktopBooster.Hotkeys;
 ///   - Win + numpad  → <see cref="HotkeyFired"/> (NumpadKey, decodificado por scancode por NumLock).
 ///   - Win + F-key / backtick → <see cref="WinFunctionKey"/> (vkCode, estable, sin lío de NumLock).
 /// El numpad PELADO (sin Win) no se toca: pasa a la app activa. NumpadClear abría el playbooker
-/// hasta 2026-11-06, cuando pasó a Win+Shift+Numpad− a pedido del usuario.
+/// hasta 2026-11-06, cuando pasó a Win+Shift+Numpad− a pedido del usuario (hoy vive en Win+Shift+Numpad+).
 ///
 /// Los handlers deben ser NO bloqueantes (Dispatcher.BeginInvoke): corren dentro del callback
 /// del hook, que no se puede demorar.
