@@ -106,9 +106,10 @@
 
             <Grid Grid.Row="3">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="2*" MinWidth="260" />
+                    <!-- El detalle se lleva la mayor parte: es lo que se lee; la lista sólo elige. -->
+                    <ColumnDefinition Width="1*" MinWidth="300" />
                     <ColumnDefinition Width="18" />
-                    <ColumnDefinition Width="3*" />
+                    <ColumnDefinition Width="2.4*" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Resultados. No toma foco: el teclado es del buscador (ver el code-behind). -->

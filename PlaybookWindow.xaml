@@ -366,9 +366,10 @@
          ventana (ver ApplyScale). Por eso las medidas de este archivo están pensadas para UN alto de
          referencia (972 = el 90% de una pantalla de 1080) y no hay que adaptarlas a otras pantallas.
 
-         Las vistas no se estiran de punta a punta: cada una tiene un ancho máximo y queda centrada
-         (un elemento con MaxWidth y alineación Stretch se centra solo). La ventana ocupa el 90% de la
-         pantalla para que la tarjeta entre ENTERA sin scroll, no para leer renglones de 1700px. -->
+         Búsqueda y armado conservan un ancho máximo y quedan centrados (un elemento con MaxWidth y
+         alineación Stretch se centra solo). El quiz y la ficha NO: usan todo el ancho de la ventana
+         (pedido del usuario: con la columna de lectura de 940px sobraba pantalla a los costados y el
+         texto largo se iba a lo alto, que es justo lo que obliga a scrollear). -->
     <Border x:Name="RootBorder" CornerRadius="12" Background="{StaticResource BgBrush}" BorderBrush="#2EFFFFFF"
             BorderThickness="1" Padding="32,22" TextElement.Foreground="{StaticResource FgBrush}">
         <Border.Resources>
@@ -522,7 +523,7 @@
             </StackPanel>
 
             <!-- ═══ 3 · QUIZ ═══ -->
-            <Grid x:Name="QuizView" Grid.Row="1" Visibility="Collapsed" MaxWidth="1320">
+            <Grid x:Name="QuizView" Grid.Row="1" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -558,9 +559,8 @@
                 </Grid>
 
                 <!-- La tarjeta. Una tarjeta o un término con su ficha completa tiene que ENTRAR ENTERO,
-                     sin scroll: para eso la ventana es grande y el texto va en una columna de ancho de
-                     lectura (CardPanel), centrada a lo ancho y a lo alto, en vez de correr de borde a
-                     borde. El ScrollViewer queda sólo de RED para un texto desmesurado: ahí envuelve y
+                     sin scroll: para eso la ventana es grande y el texto (CardPanel) usa TODO el ancho
+                     de la tarjeta, centrado a lo alto. El ScrollViewer queda sólo de RED para un texto desmesurado: ahí envuelve y
                      scrollea acá adentro (con la barra oscura), así nunca se recorta nada. Es enfocable
                      a propósito — durante el quiz el foco vive acá, y si hiciera falta ↑ ↓ / RePág AvPág
                      mueven el texto. -->
@@ -578,7 +578,7 @@
                     <ScrollViewer x:Name="CardScroll" Focusable="True" FocusVisualStyle="{x:Null}"
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   Padding="44,26">
-                        <StackPanel x:Name="CardPanel" MaxWidth="940" VerticalAlignment="Center" />
+                        <StackPanel x:Name="CardPanel" VerticalAlignment="Center" />
                     </ScrollViewer>
                 </Border>
 
@@ -879,7 +879,7 @@
                  A la izquierda la ficha, con la misma tipografía y ancho de lectura que la tarjeta
                  del quiz; a la derecha su solidez por lado y su historial. Dos columnas y no una
                  debajo de la otra: así la ficha más cargada y su historial entran sin scroll. -->
-            <Grid x:Name="FichaView" Grid.Row="1" Visibility="Collapsed" MaxWidth="1320">
+            <Grid x:Name="FichaView" Grid.Row="1" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -934,7 +934,7 @@
                                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                       Padding="44,26"
                                       AutomationProperties.Name="{loc:Translate Playbook.FichaTitle}">
-                            <StackPanel x:Name="FichaPanel" MaxWidth="760" VerticalAlignment="Center" />
+                            <StackPanel x:Name="FichaPanel" VerticalAlignment="Center" />
                         </ScrollViewer>
                     </Border>
                     <!-- Donde se apoya el campo de "anotar un problema" cuando se abre desde la ficha

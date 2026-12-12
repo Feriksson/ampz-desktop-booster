@@ -39,10 +39,10 @@ namespace AmpzDesktopBooster;
 /// </summary>
 public partial class ConceptLookupWindow : Window
 {
-    // Tamaño: un popup de consulta, no una ventana de trabajo. Lo bastante ancho para leer una
-    // definición larga a la derecha sin que la lista de la izquierda quede en dos letras.
-    private const double WidthRatio = 0.60;
-    private const double HeightRatio = 0.70;
+    // Tamaño: casi toda la pantalla (pedido del usuario). Con 60%×70% casi todo concepto pedía
+    // scroll en el detalle; una definición con glosario y traducciones tiene que verse de una.
+    private const double WidthRatio = 0.88;
+    private const double HeightRatio = 0.88;
 
     // Cuántos resultados se PINTAN. La lista virtualiza, pero con una base grande una palabra corta
     // ("a") coincide con casi todo y ordenar/pintar decenas de miles de filas por tecla se nota. Si
