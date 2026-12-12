@@ -66,6 +66,10 @@ public partial class ConceptLookupWindow : Window
         new Dictionary<(long, string), SolidityState>();
     private List<Hit> _all = new();
 
+    // Las cards entran sólo si se piden (F2). Arranca apagado en cada apertura a propósito: el uso
+    // normal es "¿qué significa esta palabra?", y las cards son la excepción de una búsqueda puntual.
+    private bool _includeCards;
+
     /// <summary>
     /// Una entrada lista para buscar y pintar. <see cref="Fields"/> son sus textos YA plegados (uno
     /// por campo: así cada palabra tipeada puede caer en uno distinto, que es lo que dice SearchQuery).
@@ -99,6 +103,8 @@ public partial class ConceptLookupWindow : Window
             try { DragMove(); } catch (InvalidOperationException) { }
         };
         SearchBox.TextChanged += (_, _) => ApplyFilter();
+        CardsBtn.Click += (_, _) => ToggleCards();
+        UpdateCardsButton();
         ResultsList.SelectionChanged += (_, _) => RenderDetail();
         // Un click en un resultado lo elige, pero el teclado sigue siendo del buscador: si el foco se
         // quedara en la lista, lo siguiente que se tipea no filtraría nada.
@@ -190,7 +196,9 @@ public partial class ConceptLookupWindow : Window
         {
             // Buscador vacío = una invitación, no la biblioteca entera: esto es para ir a algo
             // puntual, y para recorrerla está el playbooker.
-            ShowEmpty(Loc.T("Lookup.EmptyQuery"), string.Format(Loc.T("Lookup.EmptyQueryHint"), _all.Count));
+            int searchable = _all.Count(InScope);
+            ShowEmpty(Loc.T("Lookup.EmptyQuery"), string.Format(
+                Loc.T(_includeCards ? "Lookup.EmptyQueryHintAll" : "Lookup.EmptyQueryHintTerms"), searchable));
             return;
         }
 
@@ -198,6 +206,7 @@ public partial class ConceptLookupWindow : Window
         var hits = new List<Hit>();
         foreach (var hit in _all)
         {
+            if (!InScope(hit)) continue;
             if (!SearchQuery.Matches(terms, StringComparison.Ordinal, hit.Fields)) continue;
             hit.Rank = RankOf(hit.FrontFold, whole);
             hits.Add(hit);
@@ -205,7 +214,10 @@ public partial class ConceptLookupWindow : Window
 
         if (hits.Count == 0)
         {
-            ShowEmpty(string.Format(Loc.T("Lookup.NoResults"), typed.Trim()), Loc.T("Lookup.NoResultsHint"));
+            // Con las cards afuera, el "no hay nada" tiene que decir que hay más dónde buscar: si no,
+            // una card que sí coincide parece no existir.
+            ShowEmpty(string.Format(Loc.T("Lookup.NoResults"), typed.Trim()),
+                Loc.T(_includeCards ? "Lookup.NoResultsHint" : "Lookup.NoResultsHintTerms"));
             return;
         }
 
@@ -239,6 +251,25 @@ public partial class ConceptLookupWindow : Window
         return 3;
     }
 
+    private bool InScope(Hit hit) => _includeCards || hit.Entry.Kind == EntryKind.Term;
+
+    private void ToggleCards()
+    {
+        _includeCards = !_includeCards;
+        UpdateCardsButton();
+        ApplyFilter();
+        SearchBox.Focus();
+        Keyboard.Focus(SearchBox);
+    }
+
+    private void UpdateCardsButton()
+    {
+        CardsBtnText.Text = Loc.T(_includeCards ? "Lookup.CardsOn" : "Lookup.CardsOff");
+        CardsBtn.BorderBrush = _includeCards
+            ? (Brush)FindResource("Accent")
+            : new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A));
+    }
+
     private void ShowEmpty(string title, string hint)
     {
         ResultsList.ItemsSource = null;
@@ -268,6 +299,8 @@ public partial class ConceptLookupWindow : Window
                 break;
 
             // Las flechas eligen sin sacar el foco del buscador: se sigue tipeando para afinar.
+            case Key.F2: e.Handled = true; ToggleCards(); break;
+
             case Key.Down: e.Handled = true; MoveSelection(1); break;
             case Key.Up: e.Handled = true; MoveSelection(-1); break;
             case Key.PageDown: e.Handled = true; MoveSelection(PageStep); break;

@@ -1310,11 +1310,15 @@
   "Lookup.Close": "Close",
   "Lookup.Placeholder": "Type a word or part of it (RAG, retrieval…)",
   "Lookup.EmptyQuery": "Type a word or part of it.",
-  "Lookup.EmptyQueryHint": "Searches everything each card or term holds —front, back, translations, usage context, origin, glossary, library and nature—, ignoring case and accents. Several words: all of them must appear. There are {0} entries loaded.",
+  "Lookup.EmptyQueryHintTerms": "Searches TERMS, in everything each one holds —word, definition, translations, usage context, origin, library and nature—, ignoring case and accents. Several words: all of them must appear. There are {0} terms loaded. F2 adds cards too.",
+  "Lookup.EmptyQueryHintAll": "Searches terms AND cards, in everything each one holds —front, back, translations, usage context, origin, glossary, library and nature—, ignoring case and accents. Several words: all of them must appear. There are {0} entries loaded. F2 goes back to terms only.",
   "Lookup.EmptyBase": "There's nothing in the knowledge library yet.",
   "Lookup.EmptyBaseHint": "Cards and terms are added from Settings (Win + Numpad .) or from the Playbook (Win + Shift + Numpad +).",
   "Lookup.NoResults": "Nothing matches “{0}”.",
   "Lookup.NoResultsHint": "Try part of the word, or another word that appears in its definition.",
+  "Lookup.NoResultsHintTerms": "Only terms were searched: F2 adds cards too. Or try part of the word, or another word that appears in its definition.",
+  "Lookup.CardsOff": "Terms only",
+  "Lookup.CardsOn": "Terms and cards",
   "Lookup.CountOne": "1 result",
   "Lookup.CountMany": "{0} results",
   "Lookup.CountCapped": "{0} results · showing the first {1}: add another word to narrow it down",
@@ -1324,5 +1328,5 @@
   "Lookup.NatureInherited": "{0} (inherited from the library)",
   "Lookup.Copied": "Copied to the clipboard.",
   "Lookup.CopyFailed": "Couldn't copy: another app is holding the clipboard. Try again.",
-  "Lookup.Hint": "Type to search · ↑ ↓ / PgUp PgDn pick · Ctrl+C copies “term — definition” · Esc clears the search and, when empty, closes · Win+Numpad + closes"
+  "Lookup.Hint": "Type to search · ↑ ↓ / PgUp PgDn pick · F2 adds or removes cards · Ctrl+C copies “term — definition” · Esc clears the search and, when empty, closes · Win+Numpad + closes"
 }

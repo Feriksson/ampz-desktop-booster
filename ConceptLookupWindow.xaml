@@ -95,10 +95,26 @@
 
             <!-- Buscador: tiene el foco SIEMPRE (las flechas eligen sin sacarlo de acá). -->
             <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <TextBox x:Name="SearchBox" FontSize="16" Height="38" />
                 <TextBlock x:Name="SearchPlaceholder" IsHitTestVisible="False"
                            Text="{loc:Translate Lookup.Placeholder}"
                            Foreground="#6E6E78" FontSize="16" VerticalAlignment="Center" Margin="11,0,0,0" />
+                <!-- Por defecto se buscan sólo TÉRMINOS (pedido del usuario: esto es un diccionario).
+                     F2 y no una letra: con el foco en el buscador, cualquier letra es texto. El rótulo
+                     dice el estado con palabras; el borde de acento lo refuerza, no lo reemplaza. -->
+                <Button x:Name="CardsBtn" Grid.Column="1" Height="38" Margin="10,0,0,0" Padding="12,0"
+                        Focusable="False" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="CardsBtnText" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <Border BorderBrush="#555" BorderThickness="1" CornerRadius="4" Padding="5,0">
+                            <TextBlock Text="F2" FontFamily="Consolas" FontSize="12" Foreground="#C8C8C8" />
+                        </Border>
+                    </StackPanel>
+                </Button>
             </Grid>
 
             <TextBlock x:Name="CountText" Grid.Row="2" Style="{StaticResource Note}" FontSize="12"
