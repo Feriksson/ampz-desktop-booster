@@ -512,6 +512,16 @@ con su mensaje en vez de importarse "como se pueda".
   e idiomas se inyectan con sus nombres EXACTOS porque viajan por nombre y las tildes cuentan: un
   modelo que escribe "Ingles" no falla, crea un segundo idioma.
 
+**Gestión directa de las bibliotecas (por Claude)** — el usuario le pide al agente crear, partir,
+mover o corregir contenido directo en `knowledge.db`, sin pasar por archivos de importación.
+- El contenido sigue las reglas de redacción de `Knowledge/ImportPrompt.es.txt` («Cómo escribir el
+  contenido»). Ese archivo es la fuente de verdad: no se copia acá.
+- Procedimiento: cerrar la app → backup `knowledge.db.bak-<fecha>` → UNA transacción con
+  `PRAGMA foreign_keys = ON` (el CLI de sqlite viene con las claves foráneas apagadas y sin eso no
+  hay borrado en cascada) → `integrity_check` + `foreign_key_check` → relanzar por la tarea programada.
+- Las fechas van en UTC ISO (`YYYY-MM-DDTHH:MM:SS.fffZ`). `nature_id` en NULL cuando coincide con la
+  de la biblioteca. Nunca se tocan `reviews` a mano.
+
 ---
 
 ## Persistencia — dónde vive cada cosa
