@@ -26,8 +26,13 @@ namespace AmpzDesktopBooster.Apps;
 /// programada) y TODO lo que lanza sale de-elevado salvo pedido explícito. Ver
 /// <see cref="Shell.StartTerminal"/>.
 /// </summary>
+/// <summary>
+/// <paramref name="Title"/>: nombre FIJO de la pestaña (ej. el título del servicio). Sin él, WT
+/// muestra lo que informe el proceso (`pwsh`, `node`…) y con decenas de pestañas abiertas son todas
+/// iguales. Null o vacío = comportamiento de siempre. Ver <see cref="Shell.AddTabArgs"/>.
+/// </summary>
 public readonly record struct ShellJob(string WorkingDir, string Command, bool CloseOnExit = false,
-                                       bool Elevated = false);
+                                       bool Elevated = false, string? Title = null);
 
 /// <summary>
 /// Resuelve y lanza el shell preferido. "PowerShell" (el moderno, v7+) es pwsh.exe; "Windows
@@ -94,8 +99,8 @@ public static class Shell
     /// <paramref name="elevated"/> — ver <see cref="ShellJob.Elevated"/>.
     /// </summary>
     public static void RunInDir(string workingDir, string command, bool closeOnExit = false,
-                                bool elevated = false) =>
-        Launch(workingDir, command, closeOnExit, elevated);
+                                bool elevated = false, string? title = null) =>
+        Launch(workingDir, command, closeOnExit, elevated, title);
 
     /// <summary>
     /// Corre VARIOS comandos en UNA sola ventana de terminal, uno por pestaña.
@@ -144,7 +149,7 @@ public static class Shell
         // foco y el fallback sin WT sin duplicar una línea.
         if (jobs.Count == 1)
         {
-            Launch(jobs[0].WorkingDir, jobs[0].Command, jobs[0].CloseOnExit, elevated);
+            Launch(jobs[0].WorkingDir, jobs[0].Command, jobs[0].CloseOnExit, elevated, jobs[0].Title);
             return;
         }
 
@@ -172,7 +177,7 @@ public static class Shell
                 psi.ArgumentList.Add(";");
                 psi.ArgumentList.Add("new-tab");
             }
-            AddTabArgs(psi, jobs[i].WorkingDir, jobs[i].Command, jobs[i].CloseOnExit);
+            AddTabArgs(psi, jobs[i].WorkingDir, jobs[i].Command, jobs[i].CloseOnExit, jobs[i].Title);
         }
 
         if (!StartTerminal(psi, elevated)) return;
@@ -186,7 +191,7 @@ public static class Shell
     /// Si no hay WT, cae al lanzamiento directo del .exe.
     /// </summary>
     private static void Launch(string workingDir, string? command, bool closeOnExit = false,
-                               bool elevated = false)
+                               bool elevated = false, string? title = null)
     {
         if (AppDetector.InPath("wt.exe") is null)
         {
@@ -204,7 +209,7 @@ public static class Shell
         ScrubInheritedEditorEnv(psi);
         psi.ArgumentList.Add("-w");
         psi.ArgumentList.Add(target);
-        AddTabArgs(psi, workingDir, command, closeOnExit);
+        AddTabArgs(psi, workingDir, command, closeOnExit, title);
         if (!StartTerminal(psi, elevated)) return;
 
         // FOCO GARANTIZADO a la ventana NUEVA. El reuse ("last") ya hizo ForceForeground arriba;
@@ -332,10 +337,21 @@ public static class Shell
     /// (el que sólo aparece por la puerta que no probaste).
     /// </summary>
     private static void AddTabArgs(ProcessStartInfo psi, string workingDir, string? command,
-                                   bool closeOnExit = false)
+                                   bool closeOnExit = false, string? title = null)
     {
         psi.ArgumentList.Add("-d");
         psi.ArgumentList.Add(workingDir);
+
+        // Título FIJO de la pestaña. --suppressApplicationTitle es la mitad que importa: sin él,
+        // `npm run dev`/`node` lo pisan apenas arrancan y volvés a ver decenas de "node" iguales.
+        // A diferencia del comando (base64, opaco), el título viaja CRUDO por el parser de wt: un `;`
+        // adentro lo tomaría como separador de pestañas y partiría el lote → se escapa como `\;`.
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            psi.ArgumentList.Add("--title");
+            psi.ArgumentList.Add(title.Trim().Replace(";", @"\;"));
+            psi.ArgumentList.Add("--suppressApplicationTitle");
+        }
 
         // Sin comando → NO especificamos shell: WT abre su PERFIL POR DEFECTO (PowerShell), que
         // lanza pwsh por el mecanismo correcto (activación AppX). Pasarle el .exe del paquete por

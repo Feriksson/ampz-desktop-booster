@@ -51,7 +51,7 @@ public static class ServiceLauncher
         var result = Resolve(service, elevated, out var job);
         if (result != LaunchResult.Ok) return result;
 
-        Shell.RunInDir(job.WorkingDir, job.Command, job.CloseOnExit, job.Elevated);
+        Shell.RunInDir(job.WorkingDir, job.Command, job.CloseOnExit, job.Elevated, job.Title);
         return LaunchResult.Ok;
     }
 
@@ -118,7 +118,9 @@ public static class ServiceLauncher
 
         // El flag del servicio y el forzado de la lanzada se SUMAN: ninguno de los dos puede bajarle
         // la elevación al otro (forzar nunca des-eleva, y sin forzar manda lo que el servicio declara).
-        job = new ShellJob(dir, expanded, service.CloseOnExit, service.RunElevated || elevated);
+        // El título del servicio nombra su pestaña: con decenas abiertas es lo único que las distingue.
+        job = new ShellJob(dir, expanded, service.CloseOnExit, service.RunElevated || elevated,
+                           service.Title);
         return LaunchResult.Ok;
     }
 
