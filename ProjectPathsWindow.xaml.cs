@@ -41,6 +41,14 @@ public partial class ProjectPathsWindow : Window
     {
         public required RowScope Scope { get; init; }
         public required int PoolIndex { get; init; }
+
+        /// <summary>Pool de origen: el uso se anota en la entrada real, venga de la sección que venga. null = separador.</summary>
+        public PathPool? Pool { get; init; }
+
+        /// <summary>Usos acumulados de la entrada (ver <see cref="PromoteMostUsed"/>).</summary>
+        public int Uses { get; init; }
+        public System.DateTime LastUsed { get; init; }
+
         public required string Title { get; init; }
         public required string Path { get; init; }
         public required bool IsDefault { get; init; }
@@ -234,7 +242,8 @@ public partial class ProjectPathsWindow : Window
         if (EffectiveDefault is not { } path)
             return false;
 
-        OpenValue(path, claude: false);
+        if (OpenValue(path, claude: false))
+            RegisterDefaultUse(path);
         Close();
         return true;
     }
@@ -272,19 +281,35 @@ public partial class ProjectPathsWindow : Window
         bool autoWiden = !_showAllProjects && filter != "" && _otherProjectPools.Count > 0;
         if (_showAllProjects || autoWiden)
         {
-            int headerAt = PathList.Items.Count;
             PathList.Items.Add(SeparatorRow(Loc.T("Paths.SepAutoWiden")));
 
             foreach (var other in _otherProjectPools)
                 AddGroupedByType(PoolRows(other, RowScope.Other, filter).ToList());
-
-            // Nada matcheó afuera → sacamos el divisor: colgando sin filas debajo se lee como "hay
-            // algo más abajo". Lo de arriba (propio + heredado + global) queda intacto.
-            if (PathList.Items.Count == headerAt + 1)
-                PathList.Items.RemoveAt(headerAt);
         }
 
-        SelectFirstSelectable();
+        // 5) Buscando, las más usadas van arriba de todo, sean del scope que sean. Sin filtro la lista
+        //    conserva su orden por cercanía: ahí se recorre con la vista y conviene que no se mueva.
+        if (filter != "")
+            PromoteMostUsed();
+
+        // Nada quedó debajo del divisor (no matcheó nada afuera, o lo que matcheó subió por uso) → lo
+        // sacamos: colgando sin filas debajo se lee como "hay algo más abajo".
+        if (PathList.Items.Count > 0 && PathList.Items[^1] is Row { IsSeparator: true })
+            PathList.Items.RemoveAt(PathList.Items.Count - 1);
+
+        SelectFirstSelectable(preferDefault: filter == "");
+    }
+
+    /// <summary>
+    /// Sube al tope las filas con algún uso, de la más usada a la menos; a igual cantidad, la de uso
+    /// más reciente primero. Las nunca usadas no se mueven: siguen debajo, por cercanía.
+    /// </summary>
+    private void PromoteMostUsed()
+    {
+        var used = PathList.Items.OfType<Row>().Where(r => r.Uses > 0)
+            .OrderByDescending(r => r.Uses).ThenByDescending(r => r.LastUsed).ToList();
+        foreach (var row in used) PathList.Items.Remove(row);
+        for (int i = 0; i < used.Count; i++) PathList.Items.Insert(i, used[i]);
     }
 
     /// <summary>
@@ -346,6 +371,9 @@ public partial class ProjectPathsWindow : Window
             {
                 Scope = scope,
                 PoolIndex = i,
+                Pool = pool,
+                Uses = e.Uses,
+                LastUsed = e.LastUsed,
                 Title = NormalizeTitle(e.Title),
                 Path = e.Path,
                 IsDefault = isOwn || isParent,
@@ -418,8 +446,10 @@ public partial class ProjectPathsWindow : Window
     ///
     /// El predeterminado gana porque es, por definición, la variable que más vas a abrir de ese
     /// scope: al abrir la ventana, Enter ya dispara lo mismo que el re-press del atajo, sin tener
-    /// que bajar con las flechas ni filtrar. Si filtraste y el predeterminado quedó fuera de la
-    /// lista, no hay nada raro que hacer: manda la primera, como antes.
+    /// que bajar con las flechas ni filtrar.
+    ///
+    /// BUSCANDO no gana (<paramref name="preferDefault"/> en false): manda la primera, que es la más
+    /// usada de lo que coincide. Si no, Enter abriría una fila de más abajo que la que se priorizó.
     ///
     /// Ojo con el ☆ TAPADO: buscamos el que REALMENTE dispara (<see cref="EffectiveDefault"/>) y
     /// descartamos la fila sombreada del padre — seleccionar la que muestra la estrella hueca sería
@@ -429,9 +459,9 @@ public partial class ProjectPathsWindow : Window
     /// ventana se escribe para buscar, y Enter/flechas ya funcionan igual porque los atajos están en
     /// el PreviewKeyDown de la VENTANA, no de la lista.
     /// </summary>
-    private void SelectFirstSelectable()
+    private void SelectFirstSelectable(bool preferDefault)
     {
-        string? fire = EffectiveDefault;
+        string? fire = preferDefault ? EffectiveDefault : null;
         Row? first = null;
 
         foreach (var item in PathList.Items)
@@ -532,11 +562,31 @@ public partial class ProjectPathsWindow : Window
     private void OpenSelected(bool claude)
     {
         if (Selected is not { } row) return;
-        OpenValue(row.Path, claude);
+        if (OpenValue(row.Path, claude))
+            row.Pool?.RegisterUse(row.PoolIndex);
         Close();
     }
 
-    private void OpenValue(string value, bool claude)
+    /// <summary>
+    /// Uso del predeterminado: se guarda como PATH, así que hay que ubicar su entrada, en el mismo orden
+    /// de cercanía de la lista. Un predeterminado que ya no está en ninguna pool no anota nada.
+    /// </summary>
+    private void RegisterDefaultUse(string path)
+    {
+        foreach (var pool in new[] { _pool, _parentPool, _globalPool })
+        {
+            if (pool is null) continue;
+            for (int i = 0; i < pool.Entries.Count; i++)
+            {
+                if (pool.Entries[i].Path != path) continue;
+                pool.RegisterUse(i);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Abre el valor. false = no se pudo abrir: un intento fallido no cuenta como uso.</summary>
+    private bool OpenValue(string value, bool claude)
     {
         // El monitor de ESTA ventana (la que el usuario está mirando) es "mi pantalla": la carpeta
         // debe aparecer acá, no saltar a otro monitor donde quedó abierta antes. Se captura ANTES del
@@ -548,6 +598,7 @@ public partial class ProjectPathsWindow : Window
             MessageBox.Show(
                 claude ? Loc.T("Paths.ClaudeOnlyDir") : $"{Loc.T("Paths.NotFound")}\n{value}",
                 Loc.T("Paths.WindowTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+        return result == PathOpener.Result.Opened;
     }
 
     private void CopySelected()
@@ -557,6 +608,8 @@ public partial class ProjectPathsWindow : Window
         // proceso tiene el portapapeles tomado, y mentirle al usuario con un "Copiado" que no pasó
         // es peor que no darle feedback (que era el estado anterior).
         try { Clipboard.SetText(row.Path); } catch { return; }
+        // Copiar también es usar. La lista NO se reordena acá: la fila se movería bajo el cursor.
+        row.Pool?.RegisterUse(row.PoolIndex);
         ShowCopyToast(row.Path);
     }
 

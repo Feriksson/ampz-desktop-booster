@@ -22,6 +22,20 @@ public sealed class PathEntry
     [JsonPropertyName("default")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Default { get; set; }
+
+    /// <summary>
+    /// Cuántas veces se abrió o copió: ordena los resultados del buscador de Variables. Vive en la
+    /// entrada (y no en un mapa aparte por path) para que la acompañe sola al renombrarla, corregirle
+    /// el path o moverla de scope, y muera con ella al borrarla.
+    /// </summary>
+    [JsonPropertyName("uses")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Uses { get; set; }
+
+    /// <summary>Último uso (UTC): desempata entre variables con la misma cantidad de <see cref="Uses"/>.</summary>
+    [JsonPropertyName("last_used")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public System.DateTime LastUsed { get; set; }
 }
 
 /// <summary>

@@ -74,6 +74,15 @@ public sealed class PathPool
         _save();
     }
 
+    /// <summary>Anota un uso (abrir o copiar) de la entrada. Ver <see cref="PathEntry.Uses"/>.</summary>
+    public void RegisterUse(int index)
+    {
+        if (index < 0 || index >= _entries.Count) return;
+        _entries[index].Uses++;
+        _entries[index].LastUsed = System.DateTime.UtcNow;
+        _save();
+    }
+
     // OJO: el PREDETERMINADO ya no vive acá. Antes era un flag por entrada (PathEntry.Default), pero
     // con contextos una misma entrada del espacio la ven TODOS sus contextos: marcarla desde uno se la
     // cambiaba a los demás — no era propagación, era el mismo objeto. Ahora el predeterminado es del
