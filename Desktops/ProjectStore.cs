@@ -105,6 +105,7 @@ public sealed class ProjectStore
     {
         _data = Load();
         MigrateLegacyDefaults(); // predeterminados de la entrada → por scope (una sola vez)
+        MigrateWorktreeTemplates(); // copias por worktree → plantillas (una sola vez, con backup)
     }
 
     // ── Sesión: espacio + contexto activos por desk (efímero) ───────────────────
@@ -830,6 +831,38 @@ public sealed class ProjectStore
         foreach (var e in _data.SharedPaths) e.Default = false;
 
         if (migrated) Save(); // sólo escribimos si de verdad había algo que migrar
+    }
+
+    /// <summary>Backup del catálogo tal cual estaba ANTES de la migración a plantillas por worktree.</summary>
+    private string WorktreeMigrationBackup => _jsonPath + ".bak-worktree-templates";
+
+    /// <summary>
+    /// Fusiona los servicios duplicados por worktree en plantillas (las reglas, conservadoras, viven
+    /// en <see cref="WorktreeTemplateMigration"/>). Corre UNA sola vez (<see cref="ProjectData.WorktreeTemplatesMigrated"/>)
+    /// y persiste enseguida, como las demás migraciones del catálogo.
+    ///
+    /// El BACKUP va ANTES de tocar nada y es condición: si no se puede escribir, no se migra (y no
+    /// se marca, así se reintenta en el próximo arranque). Es la primera migración que BORRA
+    /// entradas —las copias fusionadas—, y un catálogo sin copia de respaldo es uno que no se puede
+    /// devolver a mano si la regla se equivocó con algo que el usuario sí quería distinto. Un backup
+    /// que ya existe no se pisa: si quedó de un intento anterior, es el más viejo, el valioso.
+    /// </summary>
+    private void MigrateWorktreeTemplates()
+    {
+        if (_data.WorktreeTemplatesMigrated) return;
+
+        try
+        {
+            if (File.Exists(_jsonPath) && !File.Exists(WorktreeMigrationBackup))
+                File.Copy(_jsonPath, WorktreeMigrationBackup, overwrite: false);
+        }
+        catch { return; } // sin backup no hay migración (ver el summary)
+
+        try { WorktreeTemplateMigration.Apply(_data); }
+        catch { /* la migración nunca voltea la app: lo que alcanzó a fusionar queda, lo demás igual */ }
+
+        _data.WorktreeTemplatesMigrated = true;
+        Save();
     }
 
     // ── Notas (mismo dual-scope que las variables) ──────────────────────────────
