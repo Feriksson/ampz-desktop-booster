@@ -9,6 +9,13 @@ namespace AmpzDesktopBooster.Desktops;
 public readonly record struct PortOwner(string ScopeLabel, string Title, int Port);
 
 /// <summary>
+/// Un puerto RECLAMADO por una entrada del catálogo. <see cref="Owner"/> es la entrada persistida
+/// (la plantilla, si es una instancia) y es por ella que se excluye al editar; <see cref="Title"/>
+/// ya viene con el "wtN" de la instancia para que el aviso de choque diga cuál de todas es.
+/// </summary>
+public readonly record struct PortClaim(string ScopeLabel, ServiceEntry Owner, string Title, int Port);
+
+/// <summary>
 /// El REGISTRO DE PUERTOS del catálogo: la garantía de que un puerto tiene UN solo dueño en toda la
 /// app. Nace de un choque real — dos servicios declarando 3000 en scopes distintos: el que arrancaba
 /// segundo moría (o peor, se colgaba del server del primero) y el 🟢 de AMBAS filas se ponía verde,
@@ -26,11 +33,17 @@ public readonly record struct PortOwner(string ScopeLabel, string Title, int Por
 /// No conoce <see cref="ProjectStore"/>: recibe un enumerador de (scope, entrada). Misma separación
 /// que <c>DesktopService.ProjectLookup</c> — el que consulta el registro no arrastra la persistencia.
 /// </summary>
+/// <remarks>
+/// PLANTILLAS POR WORKTREE: el registro no ve entradas sino RECLAMOS (<see cref="PortClaim"/>). Un
+/// servicio común reclama su puerto; una plantilla reclama base + N por CADA instancia (más sus
+/// excepciones) — si sólo reclamara el base, dos plantillas con bases 5180 y 5182 se pisarían en wt2
+/// sin que nadie lo avise, que es exactamente el choque que este registro existe para impedir.
+/// </remarks>
 public sealed class PortRegistry
 {
-    private readonly Func<IEnumerable<(string ScopeLabel, ServiceEntry Entry)>> _all;
+    private readonly Func<IEnumerable<PortClaim>> _all;
 
-    public PortRegistry(Func<IEnumerable<(string ScopeLabel, ServiceEntry Entry)>> all) => _all = all;
+    public PortRegistry(Func<IEnumerable<PortClaim>> all) => _all = all;
 
     /// <summary>
     /// Dueño actual de <paramref name="port"/>, o null si está libre.
@@ -40,12 +53,16 @@ public sealed class PortRegistry
     /// servicio sin tocarle el puerto se chocaría CONSIGO MISMO. Por referencia y no por
     /// (título+puerto) porque dos entradas pueden ser idénticas campo a campo y seguir siendo dos.
     /// </summary>
+    /// <remarks>
+    /// Con plantillas, <paramref name="except"/> es la PLANTILLA: excluye todas sus instancias de una,
+    /// porque editarla es re-guardar todos sus puertos a la vez.
+    /// </remarks>
     public PortOwner? FindOwner(int port, ServiceEntry? except = null)
     {
         if (port <= 0) return null; // 0 = "no escucha ninguno": no es un puerto, no entra al registro
-        foreach (var (scope, e) in _all())
-            if (e.Port == port && !ReferenceEquals(e, except))
-                return new PortOwner(scope, e.Title, port);
+        foreach (var c in _all())
+            if (c.Port == port && !ReferenceEquals(c.Owner, except))
+                return new PortOwner(c.ScopeLabel, c.Title, port);
         return null;
     }
 
@@ -59,9 +76,9 @@ public sealed class PortRegistry
     {
         var seen = new HashSet<int>();
         var dupes = new HashSet<int>();
-        foreach (var (_, e) in _all())
-            if (e.Port > 0 && !seen.Add(e.Port))
-                dupes.Add(e.Port);
+        foreach (var c in _all())
+            if (c.Port > 0 && !seen.Add(c.Port))
+                dupes.Add(c.Port);
         return dupes;
     }
 
@@ -70,12 +87,19 @@ public sealed class PortRegistry
     /// te deja tanteando números a mano hasta pegarle; con la sugerencia, aceptar la regla cuesta un
     /// click. Con el alcance "todo el catálogo" esto no es un lujo: es lo que la hace vivible.
     /// </summary>
-    public int SuggestFree(int from)
+    /// <remarks>
+    /// <paramref name="offsets"/> es para las PLANTILLAS: el primer base tal que base + N esté libre
+    /// para TODOS sus N. Sugerirle a una plantilla de cuatro worktrees un base con sólo el primer
+    /// puerto libre sería mandarla a chocar en wt1. <paramref name="except"/>: ver <see cref="FindOwner"/>.
+    /// </remarks>
+    public int SuggestFree(int from, IReadOnlyCollection<int>? offsets = null, ServiceEntry? except = null)
     {
-        var taken = _all().Select(t => t.Entry.Port).Where(p => p > 0).ToHashSet();
+        var taken = _all().Where(c => c.Port > 0 && !ReferenceEquals(c.Owner, except))
+                          .Select(c => c.Port).ToHashSet();
+        var offs = offsets is { Count: > 0 } ? offsets : new[] { 0 };
         int start = from > 0 ? from : 3000;
-        for (int p = start; p <= 65535; p++)
-            if (!taken.Contains(p)) return p;
+        for (int p = start; p + offs.Max() <= 65535; p++)
+            if (offs.All(o => !taken.Contains(p + o))) return p;
         return 0; // 65535 puertos ocupados es imposible en la práctica; devolvemos "sin sugerencia"
     }
 }

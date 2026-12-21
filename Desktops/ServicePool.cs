@@ -31,13 +31,33 @@ public sealed class ServicePool
     /// </summary>
     public string Key { get; }
 
-    public ServicePool(List<ServiceEntry> entries, Action save, string key, string label)
+    /// <summary>
+    /// Raíz del repo del scope, leída EN VIVO (un delegado y no un string copiado): el editor puede
+    /// cambiarla con la ventana abierta, y una pool con la raíz de cuando se armó expandiría las
+    /// plantillas contra la carpeta vieja. Null = sin raíz (pools armadas fuera del store).
+    /// </summary>
+    private readonly Func<string>? _repoRoot;
+
+    public ServicePool(List<ServiceEntry> entries, Action save, string key, string label,
+                       Func<string>? repoRoot = null)
     {
         _entries = entries;
         _save = save;
         Key = key;
         Label = label;
+        _repoRoot = repoRoot;
     }
+
+    /// <summary>Raíz del repo del scope ("" = no tiene). Ver <see cref="ProjectData.RepoRoots"/>.</summary>
+    public string RepoRoot => _repoRoot?.Invoke() ?? "";
+
+    /// <summary>
+    /// Las entradas EXPANDIDAS (instancia × plantilla, ver <see cref="ServiceExpansion"/>): lo que
+    /// de verdad se lanza y a lo que se le mira el puerto. <see cref="Entries"/> sigue siendo el
+    /// catálogo crudo — lo que se edita, se mueve y se borra.
+    /// </summary>
+    public List<ServiceInstance> Expanded =>
+        ServiceExpansion.Expand(_entries, RepoRoot, ServiceExpansion.ContextNameOf(Key));
 
     public IReadOnlyList<ServiceEntry> Entries => _entries;
 
@@ -58,6 +78,16 @@ public sealed class ServicePool
         _save();
     }
 
+    /// <summary>
+    /// Alta con TODOS los campos (plantilla incluida). La forma de arriba se conserva para quien
+    /// sólo arma servicios comunes; ésta es la que usan los editores, que también cargan la plantilla.
+    /// </summary>
+    public void Add(ServiceEntry values)
+    {
+        _entries.Add(values.Clone());
+        _save();
+    }
+
     public void Delete(int index)
     {
         if (index < 0 || index >= _entries.Count) return;
@@ -66,19 +96,10 @@ public sealed class ServicePool
     }
 
     /// <summary>Reescribe una entrada completa (la edición es de todos los campos a la vez, en un diálogo).</summary>
-    public void Update(int index, string title, string command, string workDir, int port, string url,
-                       bool? autoStart, bool closeOnExit = false, bool runElevated = false)
+    public void Update(int index, ServiceEntry values)
     {
         if (index < 0 || index >= _entries.Count) return;
-        var e = _entries[index];
-        e.Title = title.Trim();
-        e.Command = command.Trim();
-        e.WorkDir = workDir.Trim();
-        e.Port = port;
-        e.Url = url.Trim();
-        e.AutoStart = autoStart;
-        e.CloseOnExit = closeOnExit;
-        e.RunElevated = runElevated;
+        _entries[index].CopyFrom(values);
         _save();
     }
 }

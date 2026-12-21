@@ -1006,8 +1006,7 @@ public partial class ServicesWindow : Window
         var entry = ServiceEditWindow.Show(this, Loc.T("Services.DlgEditTitle"), pool.Label,
                                            pool.Entries[row.PoolIndex], _ports);
         if (entry is null) return;
-        pool.Update(row.PoolIndex, entry.Title, entry.Command, entry.WorkDir, entry.Port, entry.Url,
-                    entry.AutoStart, entry.CloseOnExit, entry.RunElevated);
+        pool.Update(row.PoolIndex, entry);
         RefreshList();
     }
 

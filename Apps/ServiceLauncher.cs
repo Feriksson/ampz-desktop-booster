@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using AmpzDesktopBooster.Desktops;
 using AmpzDesktopBooster.Interop;
 using AmpzDesktopBooster.Persistence;
@@ -21,6 +22,12 @@ public enum LaunchResult
     NoNetwork,
     /// <summary>El comando usa <c>{port}</c> pero el servicio no declara puerto.</summary>
     NoPortToken,
+    /// <summary>
+    /// Es una instancia de plantilla por worktree y su scope no tiene raíz de repo: el directorio
+    /// relativo no tiene contra qué resolverse. Motivo propio para no decir "el directorio no
+    /// existe", que mandaría a buscar una carpeta que nunca hubo.
+    /// </summary>
+    NoRepoRoot,
 }
 
 /// <summary>
@@ -103,6 +110,7 @@ public static class ServiceLauncher
 
         string command = service.Command.Trim();
         if (command == "") return LaunchResult.NoCommand;
+        if (service.MissingRepoRoot) return LaunchResult.NoRepoRoot;
 
         string dir = service.WorkDir.Trim();
         if (dir == "") return LaunchResult.NoWorkDir;
@@ -119,8 +127,10 @@ public static class ServiceLauncher
         // El flag del servicio y el forzado de la lanzada se SUMAN: ninguno de los dos puede bajarle
         // la elevación al otro (forzar nunca des-eleva, y sin forzar manda lo que el servicio declara).
         // El título del servicio nombra su pestaña: con decenas abiertas es lo único que las distingue.
+        // Una instancia de plantilla trae el suyo armado ("Contexto · wt2 · título", ver
+        // ServiceExpansion.TabTitle): cuatro pestañas con el mismo título serían otra vez iguales.
         job = new ShellJob(dir, expanded, service.CloseOnExit, service.RunElevated || elevated,
-                           service.Title);
+                           service.TabTitle ?? service.Title);
         return LaunchResult.Ok;
     }
 
@@ -149,7 +159,25 @@ public static class ServiceLauncher
     /// bolsa descartable — el launcher de desks dinámicos dispara una sola vez por desk nuevo, así
     /// que no necesita recordar nada entre llamadas.
     /// </summary>
+    /// <remarks>
+    /// Recorre las entradas EXPANDIDAS de cada pool (<see cref="ServicePool.Expanded"/>): una
+    /// plantilla entra una vez por worktree, con su directorio y su puerto ya resueltos. Así el
+    /// dedupe por puerto vivo y la marca de las tareas sin puerto valen por instancia — el
+    /// `queue:listen` de wt1 no se confunde con el de wt2, porque su directorio es otro.
+    /// </remarks>
     public static int LaunchGroupMissing(IEnumerable<ServicePool?> scopedPools,
+                                         HashSet<string>? groupLaunchedPortless = null,
+                                         bool elevated = false) =>
+        LaunchGroupMissing(scopedPools.Where(p => p is not null)
+                                      .SelectMany(p => p!.Expanded.Select(i => i.Service)),
+                           groupLaunchedPortless, elevated);
+
+    /// <summary>
+    /// El mismo arranque grupal sobre un conjunto YA expandido de servicios concretos. Lo usa
+    /// "levantar este worktree" (la ventana de Servicios pasa sólo las instancias de un N): mismas
+    /// reglas de auto-start y de dedupe que "levantar todo", sin re-implementarlas.
+    /// </summary>
+    public static int LaunchGroupMissing(IEnumerable<ServiceEntry> services,
                                          HashSet<string>? groupLaunchedPortless = null,
                                          bool elevated = false)
     {
@@ -158,30 +186,26 @@ public static class ServiceLauncher
         var urls = new List<(string Url, int Port)>();
         var portless = groupLaunchedPortless ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var pool in scopedPools)
+        foreach (var s in services)
         {
-            if (pool is null) continue;
-            foreach (var s in pool.Entries)
+            if (!IsGroupLaunchable(s)) continue;
+
+            if (s.Port > 0)
             {
-                if (!IsGroupLaunchable(s)) continue;
-
-                if (s.Port > 0)
-                {
-                    if (listening.Contains(s.Port)) continue; // ya está arriba, no lo re-disparamos
-                }
-                else
-                {
-                    // Sin puerto no hay forma de "ver" si ya corre → la marca por comando+directorio+url
-                    // es lo único que evita apilar el mismo worker en re-presiones/relanzadas. La URL
-                    // entra en la huella porque una entrada de SOLO URL no tiene comando ni directorio,
-                    // y sin ella todas compartirían la MISMA key (sólo se abriría la primera).
-                    string key = string.Join("\n", s.Command.Trim(), s.WorkDir.Trim(), s.Url.Trim());
-                    if (!portless.Add(key)) continue;
-                }
-
-                if (s.Command.Trim() != "") pending.Add(s);
-                if (s.Url.Trim() != "") urls.Add((s.Url.Trim(), s.Port));
+                if (listening.Contains(s.Port)) continue; // ya está arriba, no lo re-disparamos
             }
+            else
+            {
+                // Sin puerto no hay forma de "ver" si ya corre → la marca por comando+directorio+url
+                // es lo único que evita apilar el mismo worker en re-presiones/relanzadas. La URL
+                // entra en la huella porque una entrada de SOLO URL no tiene comando ni directorio,
+                // y sin ella todas compartirían la MISMA key (sólo se abriría la primera).
+                string key = string.Join("\n", s.Command.Trim(), s.WorkDir.Trim(), s.Url.Trim());
+                if (!portless.Add(key)) continue;
+            }
+
+            if (s.Command.Trim() != "") pending.Add(s);
+            if (s.Url.Trim() != "") urls.Add((s.Url.Trim(), s.Port));
         }
 
         int launched = LaunchMany(pending, elevated: elevated);

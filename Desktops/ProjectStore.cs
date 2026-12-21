@@ -339,6 +339,7 @@ public sealed class ProjectStore
         _data.Notes.Remove(key);
         _data.Defaults.Remove(key);  // sin scope no hay predeterminado que resolver
         _data.Services.Remove(key);  // …ni servicios que levantar
+        if (FindKey(_data.RepoRoots, key) is string rootKey) _data.RepoRoots.Remove(rootKey); // …ni repo
 
         foreach (var idx in _session
                      .Where(kv => string.Equals(kv.Value.Project, project, StringComparison.OrdinalIgnoreCase)
@@ -458,11 +459,12 @@ public sealed class ProjectStore
             list = new List<ServiceEntry>();
             _data.Services[scopeKey] = list;
         }
-        return new ServicePool(list, Save, scopeKey, PrettyScope(scopeKey));
+        return new ServicePool(list, Save, scopeKey, PrettyScope(scopeKey), () => GetRepoRoot(scopeKey));
     }
 
     /// <summary>Pool GLOBAL de servicios — la de los desks sin espacio, y donde aterriza el viejo ports.json.</summary>
-    public ServicePool GetSharedServicePool() => new(_data.SharedServices, Save, GlobalScope, "Global");
+    public ServicePool GetSharedServicePool() =>
+        new(_data.SharedServices, Save, GlobalScope, "Global", () => GetRepoRoot(GlobalScope));
 
     /// <summary>
     /// TODAS las pools de servicios de espacio/contexto del catálogo (una por key de
@@ -474,7 +476,10 @@ public sealed class ProjectStore
     {
         var list = new List<ServicePool>();
         foreach (var kv in _data.Services)
-            list.Add(new ServicePool(kv.Value, Save, kv.Key, PrettyScope(kv.Key)));
+        {
+            string key = kv.Key;
+            list.Add(new ServicePool(kv.Value, Save, key, PrettyScope(key), () => GetRepoRoot(key)));
+        }
         return list.OrderBy(p => p.Key, ScopeOrder).ToList();
     }
 
@@ -487,13 +492,50 @@ public sealed class ProjectStore
     /// </summary>
     public PortRegistry Ports => new(EnumerateServices);
 
-    private IEnumerable<(string ScopeLabel, ServiceEntry Entry)> EnumerateServices()
+    /// <remarks>
+    /// Reclama los puertos de las entradas EXPANDIDAS (ver <see cref="ServiceExpansion"/>): una
+    /// plantilla reclama base + N de cada worktree detectado, más sus excepciones. Es la misma
+    /// expansión que usa el launcher, así que el registro valida exactamente los puertos que después
+    /// se levantan. Los scopes sin plantillas no llaman a git (la expansión sólo lo hace si hace falta).
+    /// </remarks>
+    private IEnumerable<PortClaim> EnumerateServices()
     {
-        foreach (var kv in _data.Services)
-            foreach (var e in kv.Value)
-                yield return (PrettyScope(kv.Key), e);
-        foreach (var e in _data.SharedServices)
-            yield return ("Global", e);
+        foreach (var kv in _data.Services.ToList())
+            foreach (var claim in ClaimsOf(PrettyScope(kv.Key), kv.Key, kv.Value))
+                yield return claim;
+        foreach (var claim in ClaimsOf("Global", GlobalScope, _data.SharedServices))
+            yield return claim;
+    }
+
+    private IEnumerable<PortClaim> ClaimsOf(string label, string key, List<ServiceEntry> entries)
+    {
+        foreach (var inst in ServiceExpansion.Expand(entries, GetRepoRoot(key), ServiceExpansion.ContextNameOf(key)))
+        {
+            string title = inst.IsTemplate ? $"wt{inst.Worktree} · {inst.Source.Title}" : inst.Source.Title;
+            yield return new PortClaim(label, inst.Source, title, inst.Service.Port);
+        }
+    }
+
+    // ── Raíz del repo POR SCOPE (plantillas por worktree) ──────────────────────
+    // Dato keyed por scope igual que paths/notes/services: TODA operación que mueve, copia o borra
+    // una key de scope la barre también (MoveScope, MovePrefix, ClearScopeKey, CopyScope, los
+    // borrados en cascada). Una raíz que se queda atrás deja a las plantillas sin repo, en silencio.
+
+    /// <summary>Raíz del repo del scope ("" = no tiene). <see cref="GlobalScope"/> también vale.</summary>
+    public string GetRepoRoot(string scopeKey) =>
+        FindKey(_data.RepoRoots, scopeKey) is string k ? _data.RepoRoots[k] : "";
+
+    /// <summary>Fija (o limpia, con vacío) la raíz del repo de un scope y persiste.</summary>
+    public void SetRepoRoot(string scopeKey, string root)
+    {
+        root = root.Trim().Trim('"');
+        if (FindKey(_data.RepoRoots, scopeKey) is string k)
+        {
+            if (_data.RepoRoots[k] == root) return;
+            _data.RepoRoots.Remove(k);
+        }
+        if (root != "") _data.RepoRoots[scopeKey] = root;
+        Save();
     }
 
     /// <summary>
@@ -560,15 +602,7 @@ public sealed class ProjectStore
         var list = RawServices(scopeKey);
         if (index < 0 || index >= list.Count) return;
 
-        var e = list[index];
-        e.Title = values.Title.Trim();
-        e.Command = values.Command.Trim();
-        e.WorkDir = values.WorkDir.Trim();
-        e.Port = values.Port;
-        e.Url = values.Url.Trim();
-        e.AutoStart = values.AutoStart;
-        e.CloseOnExit = values.CloseOnExit;
-        e.RunElevated = values.RunElevated;
+        list[index].CopyFrom(values);
         Save();
     }
 
@@ -616,10 +650,22 @@ public sealed class ProjectStore
     /// se lee igual que un botón roto. La copia toma un título libre (ver <see cref="FreeServiceTitle"/>),
     /// así que las dos filas se distinguen de un vistazo en vez de quedar clonadas y ambiguas.
     /// </summary>
+    /// <remarks>
+    /// PLANTILLAS: el destino sin raíz de repo HEREDA la del origen (<paramref name="rootCarried"/>
+    /// true, para que la ventana lo avise). Rechazar el movimiento sería peor — "mover este comando
+    /// a otro contexto" no tiene por qué exigir configurar antes un repo —, y dejarla sin raíz la
+    /// convertiría en una plantilla huérfana que no lanza nada. Si el destino YA tiene raíz, la
+    /// plantilla pasa a correr sobre ESA: es mover el comando a otro repo, que es lo que se pidió.
+    /// </remarks>
     public ScopeOpResult MoveServices(string fromScope, string toScope, IEnumerable<int> indices,
                                       bool copy, out List<int> reassignedPorts)
+        => MoveServices(fromScope, toScope, indices, copy, out reassignedPorts, out _);
+
+    public ScopeOpResult MoveServices(string fromScope, string toScope, IEnumerable<int> indices,
+                                      bool copy, out List<int> reassignedPorts, out bool rootCarried)
     {
         reassignedPorts = new List<int>();
+        rootCarried = false;
         if (Same(fromScope, toScope) && !copy) return ScopeOpResult.SameTarget;
 
         var src = RawServices(fromScope);
@@ -627,6 +673,13 @@ public sealed class ProjectStore
         if (picked.Count == 0) return ScopeOpResult.NotFound;
 
         var dst = RawServices(toScope);
+
+        string srcRoot = GetRepoRoot(fromScope);
+        if (picked.Any(i => src[i].PerWorktree) && GetRepoRoot(toScope) == "" && srcRoot != "")
+        {
+            SetRepoRoot(toScope, srcRoot);
+            rootCarried = true;
+        }
 
         foreach (var i in picked)
         {
@@ -637,20 +690,12 @@ public sealed class ProjectStore
             // servicios de una tiene que darles tres puertos distintos, y con un solo cálculo previo
             // los tres se llevarían el mismo número libre — reintroduciendo el choque desde adentro
             // de la operación que existe para evitarlo.
-            int port = e.Port > 0 ? Ports.SuggestFree(e.Port) : 0;
-            if (port > 0) reassignedPorts.Add(port);
-
-            dst.Add(new ServiceEntry
-            {
-                Title = FreeServiceTitle(dst, e.Title),
-                Command = e.Command,
-                WorkDir = e.WorkDir,
-                Port = port,
-                Url = e.Url,
-                AutoStart = e.AutoStart,
-                CloseOnExit = e.CloseOnExit,
-                RunElevated = e.RunElevated,
-            });
+            var c = e.Clone();
+            c.Title = FreeServiceTitle(dst, e.Title);
+            c.Port = FreePortForCopy(e, GetRepoRoot(toScope));
+            if (e.PerWorktree) c.PortOverrides = null; // ver FreePortForCopy
+            if (c.Port > 0) reassignedPorts.Add(c.Port);
+            dst.Add(c);
         }
 
         if (!copy)
@@ -659,6 +704,20 @@ public sealed class ProjectStore
 
         Save();
         return ScopeOpResult.Ok;
+    }
+
+    /// <summary>
+    /// Puerto (base, si es plantilla) libre para una COPIA de <paramref name="e"/> que va a vivir en
+    /// un scope con raíz <paramref name="dstRoot"/>. Para una plantilla busca un base con base + N
+    /// libre en TODOS los worktrees del destino: un base con sólo el primero libre chocaría en wt1.
+    /// Las excepciones de puerto NO viajan en la copia — son números fijos, y copiarlos sería
+    /// duplicar justo los dueños que el registro prohíbe —; la copia corre en base + N parejo.
+    /// </summary>
+    private int FreePortForCopy(ServiceEntry e, string dstRoot)
+    {
+        if (e.Port <= 0) return 0;
+        if (!e.PerWorktree) return Ports.SuggestFree(e.Port);
+        return Ports.SuggestFree(e.Port, ServiceExpansion.NumbersFor(dstRoot).ToList());
     }
 
     /// <summary>
@@ -896,6 +955,7 @@ public sealed class ProjectStore
         _data.Modules.Remove(name);
         _data.Defaults.Remove(name);
         _data.Services.Remove(name);
+        if (FindKey(_data.RepoRoots, name) is string rootKey) _data.RepoRoots.Remove(rootKey);
 
         string prefix = name + ScopeSeparator;
         foreach (var key in _data.Paths.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
@@ -906,6 +966,8 @@ public sealed class ProjectStore
             _data.Defaults.Remove(key);
         foreach (var key in _data.Services.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
             _data.Services.Remove(key);
+        foreach (var key in _data.RepoRoots.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
+            _data.RepoRoots.Remove(key);
 
         foreach (var idx in _session
                      .Where(kv => string.Equals(kv.Value.Project, name, StringComparison.OrdinalIgnoreCase))
@@ -969,6 +1031,7 @@ public sealed class ProjectStore
         MoveKey(_data.Notes, fromKey, toKey);
         MoveKey(_data.Defaults, fromKey, toKey);
         MoveKey(_data.Services, fromKey, toKey);
+        MoveKey(_data.RepoRoots, fromKey, toKey);
     }
 
     /// <summary>Reescribe la sesión en vivo: los desks que apuntaban al scope viejo siguen al nuevo.</summary>
@@ -1025,6 +1088,7 @@ public sealed class ProjectStore
         MovePrefix(_data.Notes, oldPrefix, newPrefix);
         MovePrefix(_data.Defaults, oldPrefix, newPrefix);
         MovePrefix(_data.Services, oldPrefix, newPrefix);
+        MovePrefix(_data.RepoRoots, oldPrefix, newPrefix);
 
         MapSession((p, m) => new DeskAssignment(Same(p, oldName) ? newName : p, m));
         MapSuggestions((p, m) => (Same(p, oldName) ? newName : p, m));
@@ -1281,6 +1345,12 @@ public sealed class ProjectStore
         if (FindKey(_data.Defaults, fromKey) is string defKey)
             _data.Defaults[toKey] = _data.Defaults[defKey];
 
+        // La raíz del repo viaja con los comandos: las plantillas copiadas corren sobre el mismo repo
+        // (duplicar "Plataforma" para un cliente nuevo arranca apuntando al mismo checkout y se cambia
+        // después). Sin ella, cada plantilla copiada nacería huérfana de repo.
+        if (FindKey(_data.RepoRoots, fromKey) is string rootKey)
+            _data.RepoRoots[toKey] = _data.RepoRoots[rootKey];
+
         if (FindKey(_data.Services, fromKey) is not string svcKey) return;
 
         // La lista destino se publica en el diccionario VACÍA y se llena de a una: SuggestFree
@@ -1291,22 +1361,13 @@ public sealed class ProjectStore
         var copies = new List<ServiceEntry>();
         _data.Services[toKey] = copies;
 
-        foreach (var e in _data.Services[svcKey])
+        foreach (var e in _data.Services[svcKey].ToList())
         {
-            int port = e.Port > 0 ? Ports.SuggestFree(e.Port) : 0;
-            if (port > 0 && port != e.Port) reassignedPorts.Add(port);
-
-            copies.Add(new ServiceEntry
-            {
-                Title = e.Title,
-                Command = e.Command,
-                WorkDir = e.WorkDir,
-                Port = port,
-                Url = e.Url,
-                AutoStart = e.AutoStart,
-                CloseOnExit = e.CloseOnExit,
-                RunElevated = e.RunElevated,
-            });
+            var copy = e.Clone();
+            copy.Port = FreePortForCopy(e, GetRepoRoot(toKey));
+            if (copy.Port > 0 && copy.Port != e.Port) reassignedPorts.Add(copy.Port);
+            if (e.PerWorktree) copy.PortOverrides = null; // ver FreePortForCopy
+            copies.Add(copy);
         }
     }
 
@@ -1317,6 +1378,7 @@ public sealed class ProjectStore
         if (FindKey(_data.Notes, scopeKey) is string n) _data.Notes.Remove(n);
         if (FindKey(_data.Defaults, scopeKey) is string d) _data.Defaults.Remove(d);
         if (FindKey(_data.Services, scopeKey) is string s) _data.Services.Remove(s);
+        if (FindKey(_data.RepoRoots, scopeKey) is string r) _data.RepoRoots.Remove(r);
     }
 
     // ── Gestión de VARIABLES entre scopes (la pestaña Variables de la config) ──────────────────

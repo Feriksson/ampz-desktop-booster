@@ -166,6 +166,78 @@ public sealed class ServiceEntry
     /// de Servicios), que eleva una vez sin tocar este flag — ver <see cref="Apps.ServiceLauncher"/>.
     /// </summary>
     [JsonPropertyName("runElevated")] public bool RunElevated { get; set; }
+
+    // ── PLANTILLA POR WORKTREE ──────────────────────────────────────────────────────────────────
+    // Nace de un catálogo real: 6 comandos × 4 worktrees = 24 entradas casi idénticas, que entre
+    // copia y copia sólo cambiaban el directorio, el puerto (base + N) y un prefijo de título escrito
+    // a mano — y que ya habían empezado a divergir ("… copy", títulos distintos para lo mismo). Una
+    // plantilla define el comando UNA vez y corre en cada worktree del repo del scope
+    // (instancia × plantilla, ver Desktops.ServiceExpansion). Las tres propiedades son opcionales y
+    // se omiten del JSON en su valor por defecto: un archivo viejo carga sin cambios, como servicios
+    // comunes, y uno nuevo no se ensucia con "false" en cada entrada.
+
+    /// <summary>
+    /// ¿Es una PLANTILLA que corre en cada worktree? Con true, <see cref="WorkDir"/> es RELATIVO a la
+    /// raíz de cada worktree ("" = la raíz misma) y <see cref="Port"/> es el puerto BASE: la instancia
+    /// N escucha en base + N (salvo excepción en <see cref="PortOverrides"/>). La raíz del repo NO
+    /// vive acá: es del SCOPE (<see cref="ProjectData.RepoRoots"/>), porque todas sus plantillas
+    /// corren sobre el mismo repo y repetirla en cada una sería volver a las copias que divergen.
+    /// </summary>
+    [JsonPropertyName("perWorktree")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PerWorktree { get; set; }
+
+    /// <summary>
+    /// Excepciones de puerto por instancia: key = N ("0", "2"…), value = puerto. Existe por un caso
+    /// real: el NPM del integrador (wt0) quedó en 5178 mientras wt1..3 usan 5181..5183 — forzarlo a
+    /// base + 0 rompería un puerto que ya está anotado en configs y bookmarks. Null = ninguna.
+    /// Keys string y no int porque un diccionario de JSON siempre tiene keys string, y así lo que se
+    /// lee en el archivo es literalmente lo que hay.
+    /// </summary>
+    [JsonPropertyName("portOverrides")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? PortOverrides { get; set; }
+
+    /// <summary>
+    /// Nombre FIJO de la pestaña de terminal, sólo en memoria. Lo pone la expansión en cada instancia
+    /// concreta ("Synxs Suite · wt2 · HTTPS server"): el título del servicio solo no alcanza para
+    /// distinguir cuatro pestañas del mismo comando. Null = se usa <see cref="Title"/>.
+    /// </summary>
+    [JsonIgnore] public string? TabTitle { get; set; }
+
+    /// <summary>
+    /// Instancia concreta de una plantilla cuyo scope NO tiene raíz de repo: su directorio relativo
+    /// no se puede resolver contra nada. Sólo en memoria; el launcher lo traduce a un motivo propio en
+    /// vez de un "el directorio no existe" que mandaría a buscar una carpeta que nunca hubo.
+    /// </summary>
+    [JsonIgnore] public bool MissingRepoRoot { get; set; }
+
+    /// <summary>
+    /// Copia TODOS los campos persistidos desde <paramref name="v"/>. Existe para que agregar un campo
+    /// no obligue a recordar los cinco lugares que copiaban a mano (alta, edición, mover, copiar,
+    /// duplicar scope): el día que se sumó la plantilla, ése era exactamente el olvido esperable.
+    /// </summary>
+    public void CopyFrom(ServiceEntry v)
+    {
+        Title = v.Title.Trim();
+        Command = v.Command.Trim();
+        WorkDir = v.WorkDir.Trim();
+        Port = v.Port;
+        Url = v.Url.Trim();
+        AutoStart = v.AutoStart;
+        CloseOnExit = v.CloseOnExit;
+        RunElevated = v.RunElevated;
+        PerWorktree = v.PerWorktree;
+        PortOverrides = v.PortOverrides is { Count: > 0 } o ? new Dictionary<string, int>(o) : null;
+    }
+
+    /// <summary>Copia independiente de los campos persistidos (los de memoria no viajan).</summary>
+    public ServiceEntry Clone()
+    {
+        var c = new ServiceEntry();
+        c.CopyFrom(this);
+        return c;
+    }
 }
 
 /// <summary>
@@ -231,4 +303,25 @@ public sealed class ProjectData
     /// entradas migradas del viejo ports.json (puerto sin comando).
     /// </summary>
     [JsonPropertyName("shared_services")] public List<ServiceEntry> SharedServices { get; set; } = new();
+
+    /// <summary>
+    /// Raíz del repo POR SCOPE (key = "Espacio" o "Espacio/Contexto"; "" = la global): el checkout
+    /// integrador, wt0. Es contra la que corren las plantillas por worktree del scope
+    /// (<see cref="ServiceEntry.PerWorktree"/>) y donde se pregunta `git worktree list`.
+    ///
+    /// Vive acá y no en cada plantilla por la misma disciplina que <see cref="Services"/>: es dato
+    /// keyed por scope, así que <c>ProjectStore.MoveScope</c> y compañía la arrastran con el resto. En
+    /// otro lado, renombrar un contexto dejaría sus plantillas sin repo, en silencio.
+    /// </summary>
+    [JsonPropertyName("repo_roots")] public Dictionary<string, string> RepoRoots { get; set; } = new();
+
+    /// <summary>
+    /// La migración de servicios duplicados por worktree a plantillas ya corrió (ver
+    /// <c>ProjectStore.MigrateWorktreeTemplates</c>). Se marca aunque no haya encontrado nada: sin la
+    /// marca, un juego de copias armado a mano mañana se fusionaría solo al reiniciar, que es una
+    /// sorpresa — la migración existe para el catálogo de HOY, no para vigilar el de mañana.
+    /// </summary>
+    [JsonPropertyName("worktree_templates_migrated")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorktreeTemplatesMigrated { get; set; }
 }
