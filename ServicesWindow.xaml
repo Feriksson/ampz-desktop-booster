@@ -301,6 +301,8 @@
                 <Button x:Name="LaunchElevatedBtn" Content="{loc:Translate Services.BtnLaunchElevated}" Tag="{loc:Translate Keys.CtrlShiftEnter}" MinWidth="120" Margin="0,0,6,6" Padding="10,4" />
                 <Button x:Name="VisitBtn"    Content="{loc:Translate Services.BtnVisit}" Tag="{loc:Translate Keys.ShiftEnter}" MinWidth="90" Margin="0,0,6,6" Padding="10,4" />
                 <Button x:Name="LaunchAllBtn" Content="{loc:Translate Services.BtnLaunchAll}" Tag="{loc:Translate Keys.CtrlEnter}" MinWidth="120" Margin="0,0,6,6" Padding="10,4" />
+                <!-- "Levantar todo" recortado al worktree de la fila elegida (plantillas por worktree). -->
+                <Button x:Name="LaunchWorktreeBtn" Content="{loc:Translate Services.BtnLaunchWorktree}" Tag="{loc:Translate Keys.CtrlI}" MinWidth="150" Margin="0,0,6,6" Padding="10,4" />
                 <Button x:Name="AddBtn"       Content="{loc:Translate Services.BtnAdd}" Tag="{loc:Translate Keys.CtrlN}" MinWidth="90" Margin="0,0,6,6" Padding="10,4" />
                 <Button x:Name="EditBtn"      Content="{loc:Translate Services.BtnEdit}" Tag="{loc:Translate Keys.F2}" MinWidth="90" Margin="0,0,6,6" Padding="10,4" />
                 <Button x:Name="DeleteBtn"    Content="{loc:Translate Services.BtnDelete}" Tag="{loc:Translate Keys.Delete}" MinWidth="70" Margin="0,0,6,6" Padding="10,4" />

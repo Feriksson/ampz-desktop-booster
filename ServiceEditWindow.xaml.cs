@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Windows;
 using AmpzDesktopBooster.Apps;
 using AmpzDesktopBooster.Desktops;
@@ -46,22 +51,50 @@ public partial class ServiceEditWindow : Window
     /// <summary>null = sin picker (edición, o alta sin catálogo): el scope es el que pasó el caller.</summary>
     private readonly ScopePicker? _picker;
 
+    /// <summary>
+    /// Catálogo + scope del servicio, para la RAÍZ DEL REPO de las plantillas por worktree. Null =
+    /// diálogo abierto sin catálogo: la opción de plantilla se oculta (no habría dónde anotar la raíz).
+    /// </summary>
+    private readonly ProjectStore? _store;
+    private readonly string? _scopeKey;
+
+    /// <summary>
+    /// Lo que la entrada traía de plantilla. Sin catálogo la opción no se muestra, y aceptar el
+    /// diálogo NO puede convertir en silencio una plantilla en un servicio común con path relativo
+    /// (quedaría rota): en ese caso se conserva tal cual venía.
+    /// </summary>
+    private readonly bool _initialPerWorktree;
+    private readonly Dictionary<string, int>? _initialOverrides;
+
+    /// <summary>Scope donde va a quedar el servicio: el elegido en el picker o, en una edición, el suyo.</summary>
+    private string CurrentScopeKey => _picker?.ScopeKey ?? _scopeKey ?? ProjectStore.GlobalScope;
+
     private ServiceEditWindow(string header, string scope, ServiceEntry initial,
                               PortRegistry? ports, ServiceEntry? editing,
-                              ProjectStore? store = null, string? scopeKey = null)
+                              ProjectStore? store = null, string? scopeKey = null, bool pickScope = false)
     {
         InitializeComponent();
         _ports = ports;
         _editing = editing;
+        _store = store;
+        _scopeKey = scopeKey;
+        _initialPerWorktree = initial.PerWorktree;
+        _initialOverrides = initial.PortOverrides;
         HeaderText.Text = header;
         ScopeText.Text = scope;
 
         // El picker NO toca la validación de puertos: el registro es de TODO el catálogo (ver
         // PortRegistry), así que el choque es el mismo guardes donde guardes.
-        if (store is not null && scopeKey is not null)
+        if (pickScope && store is not null && scopeKey is not null)
         {
             ScopePickerPanel.Visibility = Visibility.Visible;
-            _picker = new ScopePicker(store, SpaceCombo, ContextCombo, scopeKey, UpdateScopeText);
+            _picker = new ScopePicker(store, SpaceCombo, ContextCombo, scopeKey, () =>
+            {
+                UpdateScopeText();
+                // La raíz es DEL SCOPE: elegir otro destino muestra la de ése (o vacía para cargarla).
+                RepoRootBox.Text = _store!.GetRepoRoot(CurrentScopeKey);
+                UpdateTemplateUi();
+            });
             UpdateScopeText();
         }
 
@@ -75,6 +108,26 @@ public partial class ServiceEditWindow : Window
         AutoStartBox.IsChecked = initial.AutoStart; // null = indeterminado = "seguí el default"
         CloseOnExitBox.IsChecked = initial.CloseOnExit;
         RunElevatedBox.IsChecked = initial.RunElevated;
+
+        // Plantilla por worktree. Sin catálogo no hay dónde anotar la raíz → la opción no aparece.
+        PerWorktreeBox.IsChecked = initial.PerWorktree;
+        PortOverridesBox.Text = FormatOverrides(initial.PortOverrides);
+        if (store is null)
+        {
+            PerWorktreeBox.Visibility = Visibility.Collapsed;
+            PerWorktreeHint.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            RepoRootBox.Text = store.GetRepoRoot(CurrentScopeKey);
+        }
+        PerWorktreeBox.Checked += (_, _) => UpdateTemplateUi();
+        PerWorktreeBox.Unchecked += (_, _) => UpdateTemplateUi();
+        // La detección (git) corre al SALIR del campo y no en cada tecla: cada prefijo tipeado de un
+        // path es otra raíz, y consultar git por cada una congelaría el diálogo mientras escribís.
+        RepoRootBox.LostFocus += (_, _) => UpdateTemplateUi();
+        PortOverridesBox.TextChanged += (_, _) => UpdateConflict();
+        UpdateTemplateUi();
 
         // El hint tiene que decir qué haría el default HOY, y el default depende del puerto → se
         // recalcula mientras tipeás. Si no, el usuario lee "arranca solo" con el checkbox en gris
@@ -231,8 +284,31 @@ public partial class ServiceEditWindow : Window
     /// </summary>
     private void UpdateConflict()
     {
-        if (_ports is null || !int.TryParse(PortBox.Text.Trim(), out int port) || port <= 0
-            || _ports.FindOwner(port, _editing) is not { } owner)
+        if (_ports is null || !int.TryParse(PortBox.Text.Trim(), out int port) || port <= 0)
+        {
+            PortConflictText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (IsTemplate)
+        {
+            // Una plantilla choca si CUALQUIERA de sus instancias choca: se avisa la primera.
+            var overrides = ParseOverrides(PortOverridesBox.Text, out _);
+            if (FirstTemplateConflict(port, overrides) is not { } hit)
+            {
+                PortConflictText.Visibility = Visibility.Collapsed;
+                return;
+            }
+            int freeBase = SuggestFreeBase(port, overrides);
+            PortConflictText.Visibility = Visibility.Visible;
+            PortConflictText.Text =
+                string.Format(Loc.T("Services.PortTakenInstance"), hit.Worktree, hit.Owner.Port,
+                              hit.Owner.Title, hit.Owner.ScopeLabel)
+                + (freeBase > 0 ? "  " + string.Format(Loc.T("Services.PortFreeBaseHint"), freeBase) : "");
+            return;
+        }
+
+        if (_ports.FindOwner(port, _editing) is not { } owner)
         {
             PortConflictText.Visibility = Visibility.Collapsed;
             return;
@@ -243,6 +319,96 @@ public partial class ServiceEditWindow : Window
         PortConflictText.Text =
             string.Format(Loc.T("Services.PortTakenInline"), owner.Port, owner.Title, owner.ScopeLabel)
             + (free > 0 ? "  " + string.Format(Loc.T("Services.PortFreeHint"), free) : "");
+    }
+
+    // ── Plantilla por worktree ─────────────────────────────────────────────────
+
+    private bool IsTemplate => PerWorktreeBox.IsChecked == true && _store is not null;
+
+    /// <summary>Raíz tipeada, normalizada como la compara la detección.</summary>
+    private string RootText => WorktreeCatalog.Normalize(RepoRootBox.Text);
+
+    /// <summary>
+    /// Números de instancia contra los que se valida la plantilla: los worktrees que HOY detecta
+    /// git para la raíz tipeada (al menos wt0). Es la misma fuente que usa la expansión, así que lo
+    /// que valida el diálogo es lo que después se levanta.
+    /// </summary>
+    private IReadOnlyList<int> TemplateNumbers => ServiceExpansion.NumbersFor(RootText);
+
+    /// <summary>
+    /// Muestra/oculta lo propio de la plantilla y cambia lo que SIGNIFICAN directorio y puerto. Los
+    /// rótulos cambian con el checkbox porque el mismo campo dice dos cosas distintas: un "platform"
+    /// pelado en el modo común sería un path roto, y en el de plantilla es exactamente lo correcto.
+    /// </summary>
+    private void UpdateTemplateUi()
+    {
+        bool template = IsTemplate;
+        var vis = template ? Visibility.Visible : Visibility.Collapsed;
+        RepoRootPanel.Visibility = vis;
+        PortOverridesPanel.Visibility = vis;
+        PerWorktreeHint.Text = Loc.T(template ? "Services.PerWorktreeHintOn" : "Services.PerWorktreeHintOff");
+        WorkDirLabel.Text = Loc.T(template ? "Services.FldWorkDirRelative" : "Services.FldWorkDir");
+        PortLabel.Text = Loc.T(template ? "Services.FldPortBase" : "Services.FldPort");
+
+        if (template)
+        {
+            string root = RootText;
+            if (root == "")
+                RepoRootHint.Text = Loc.T("Services.RepoRootEmpty");
+            else if (!Directory.Exists(root))
+                RepoRootHint.Text = Loc.T("Services.RepoRootMissing");
+            else
+                RepoRootHint.Text = string.Format(Loc.T("Services.RepoRootDetected"),
+                    string.Join(", ", WorktreeCatalog.Get(root).Select(w => $"wt{w.Number}")));
+        }
+        UpdateConflict();
+    }
+
+    /// <summary>Primer choque de puerto entre las instancias de la plantilla y el resto del catálogo.</summary>
+    private (int Worktree, PortOwner Owner)? FirstTemplateConflict(int basePort, Dictionary<string, int>? overrides)
+    {
+        if (_ports is null) return null;
+        var probe = new ServiceEntry { Port = basePort, PerWorktree = true, PortOverrides = overrides };
+        foreach (var (n, port) in ServiceExpansion.ClaimedPorts(probe, TemplateNumbers))
+            if (_ports.FindOwner(port, _editing) is { } owner)
+                return (n, owner);
+        return null;
+    }
+
+    /// <summary>Base libre para TODAS las instancias sin excepción (las excepciones son números fijos).</summary>
+    private int SuggestFreeBase(int from, Dictionary<string, int>? overrides)
+    {
+        if (_ports is null) return 0;
+        var offsets = TemplateNumbers
+            .Where(n => overrides is null || !overrides.ContainsKey(n.ToString(CultureInfo.InvariantCulture)))
+            .ToList();
+        return _ports.SuggestFree(from, offsets, _editing);
+    }
+
+    /// <summary>"0=5178, 2=5190" ⇄ diccionario. Vacío = ninguna excepción.</summary>
+    private static string FormatOverrides(Dictionary<string, int>? o) =>
+        o is null ? "" : string.Join(", ", o.OrderBy(kv => int.TryParse(kv.Key, out int n) ? n : int.MaxValue)
+                                             .Select(kv => $"{kv.Key}={kv.Value}"));
+
+    private static Dictionary<string, int>? ParseOverrides(string text, out bool valid)
+    {
+        valid = true;
+        var result = new Dictionary<string, int>();
+        foreach (var part in text.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=');
+            if (kv.Length != 2
+                || !int.TryParse(kv[0].Trim().TrimStart('w', 'W', 't', 'T'), NumberStyles.None,
+                                 CultureInfo.InvariantCulture, out int n)
+                || !int.TryParse(kv[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port)
+                || port < 1 || port > 65535)
+            {
+                valid = false;
+                continue;
+            }
+            result[n.ToString(CultureInfo.InvariantCulture)] = port;
+        }
+        return result.Count == 0 ? null : result;
     }
 
     /// <summary>Lo que el usuario dejó cargado. Sólo se lee si <c>ShowDialog</c> devolvió true.</summary>
@@ -259,13 +425,27 @@ public partial class ServiceEditWindow : Window
             return;
         }
 
+        bool template = IsTemplate;
+        Dictionary<string, int>? overrides = null;
+        string workDir = WorkDirBox.Text.Trim();
+        string root = RootText;
+        if (template)
+        {
+            if (!TryValidateTemplate(root, ref workDir, out overrides)) return;
+            if (port > 0 && FirstTemplateConflict(port, overrides) is { } hit)
+            {
+                ReportTemplateConflict(port, overrides, hit);
+                return;
+            }
+        }
+
         // ⛔ UN PUERTO, UN DUEÑO — en TODO el catálogo (ver PortRegistry para el porqué del alcance).
         // Se bloquea acá y no se ofrece "guardar igual": un override que se puede clickear es una
         // regla que en la práctica no existe, y el choque que evita no se manifiesta al guardar sino
         // media hora después, cuando un server sirve la app del otro y el 🟢 dice que está todo bien.
         // El "no" viene siempre con el primer puerto libre a un Sí de distancia, para que acatar la
         // regla cueste un click y no una búsqueda a mano por el catálogo.
-        if (port > 0 && _ports?.FindOwner(port, _editing) is { } owner)
+        if (!template && port > 0 && _ports?.FindOwner(port, _editing) is { } owner)
         {
             string msg = string.Format(Loc.T("Services.PortTaken"), port, owner.Title, owner.ScopeLabel);
             int free = _ports.SuggestFree(port);
@@ -324,7 +504,7 @@ public partial class ServiceEditWindow : Window
         {
             Title = title,
             Command = command,
-            WorkDir = WorkDirBox.Text.Trim(),
+            WorkDir = workDir,
             Port = port,
             Url = url,
             AutoStart = AutoStartBox.IsChecked, // null si quedó indeterminado → default por puerto
@@ -333,9 +513,73 @@ public partial class ServiceEditWindow : Window
             // usuario vuelve a cargar un comando más tarde.
             CloseOnExit = CloseOnExitBox.IsChecked == true,
             RunElevated = RunElevatedBox.IsChecked == true,
+            PerWorktree = template || (_store is null && _initialPerWorktree),
+            PortOverrides = template ? overrides : _store is null ? _initialOverrides : null,
         };
+
+        // La raíz es del SCOPE, no de la entrada (ver ProjectData.RepoRoots): se anota acá, al
+        // aceptar, porque es el único momento en que el usuario confirmó lo que tipeó. Cancelar no
+        // toca nada. Destildar la plantilla NO borra la raíz: otras plantillas del scope la usan.
+        if (template) _store!.SetRepoRoot(CurrentScopeKey, root);
         DialogResult = true;
     }
+
+    /// <summary>
+    /// Reglas de una plantilla al aceptar: raíz cargada, excepciones legibles y directorio RELATIVO.
+    /// Un absoluto que cae DENTRO de la raíz se convierte solo (es lo que el usuario pegaría desde el
+    /// Explorer); uno de afuera se rechaza, porque no hay forma de resolverlo en los otros worktrees.
+    /// </summary>
+    private bool TryValidateTemplate(string root, ref string workDir, out Dictionary<string, int>? overrides)
+    {
+        overrides = ParseOverrides(PortOverridesBox.Text, out bool valid);
+        if (root == "")
+        {
+            Warn(Loc.T("Services.ErrRepoRootRequired"));
+            RepoRootBox.Focus();
+            return false;
+        }
+        if (!valid)
+        {
+            Warn(Loc.T("Services.ErrPortOverrides"));
+            PortOverridesBox.Focus();
+            return false;
+        }
+        if (Path.IsPathRooted(workDir))
+        {
+            string full = WorktreeCatalog.Normalize(workDir);
+            if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase)) workDir = "";
+            else if (full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase))
+                workDir = full[(root.Length + 1)..];
+            else
+            {
+                Warn(string.Format(Loc.T("Services.ErrWorkDirOutsideRoot"), workDir));
+                WorkDirBox.Focus();
+                return false;
+            }
+            WorkDirBox.Text = workDir;
+        }
+        return true;
+    }
+
+    private void ReportTemplateConflict(int basePort, Dictionary<string, int>? overrides,
+                                        (int Worktree, PortOwner Owner) hit)
+    {
+        string msg = string.Format(Loc.T("Services.PortTakenInstanceMsg"), hit.Owner.Port, hit.Worktree,
+                                   hit.Owner.Title, hit.Owner.ScopeLabel);
+        int free = SuggestFreeBase(basePort, overrides);
+        if (free <= 0) { Warn(msg); return; }
+
+        var answer = MessageBox.Show(
+            msg + "\n\n" + string.Format(Loc.T("Services.PortTakenUseFreeBase"), free),
+            Loc.T("Services.WindowTitle"), MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) return;
+        PortBox.Text = free.ToString();
+        PortBox.Focus();
+        PortBox.SelectAll();
+    }
+
+    private static void Warn(string text) =>
+        MessageBox.Show(text, Loc.T("Services.WindowTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
 
     /// <summary>
     /// Muestra el editor modal. Devuelve la entrada cargada, o null si se canceló.
@@ -343,13 +587,26 @@ public partial class ServiceEditWindow : Window
     /// Ojo: <paramref name="initial"/> tiene que ser la entry VIVA de la pool, no una copia — el
     /// registro de puertos la excluye por referencia para que la edición no se choque consigo misma.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="store"/> + <paramref name="scopeKey"/> habilitan la plantilla por worktree (la
+    /// raíz del repo es del scope). <paramref name="instanceCount"/> &gt; 0 = se está editando una
+    /// plantilla: el diálogo lo dice arriba, porque guardar cambia TODAS sus instancias a la vez.
+    /// </remarks>
     public static ServiceEntry? Show(Window owner, string header, string scope,
-                                     ServiceEntry? initial = null, PortRegistry? ports = null)
+                                     ServiceEntry? initial = null, PortRegistry? ports = null,
+                                     ProjectStore? store = null, string? scopeKey = null)
     {
-        var dlg = new ServiceEditWindow(header, scope, initial ?? new ServiceEntry(), ports, initial)
+        var dlg = new ServiceEditWindow(header, scope, initial ?? new ServiceEntry(), ports, initial,
+                                        store, scopeKey)
         {
             Owner = owner,
         };
+        if (initial is { PerWorktree: true } && store is not null && scopeKey is not null)
+        {
+            var numbers = ServiceExpansion.NumbersFor(store.GetRepoRoot(scopeKey));
+            dlg.ScopeText.Text = scope + "\n" + string.Format(Loc.T("Services.TemplateAppliesTo"),
+                numbers.Count, string.Join(", ", numbers.Select(n => $"wt{n}")));
+        }
         return dlg.ShowDialog() == true ? dlg.Result : null;
     }
 
@@ -362,7 +619,7 @@ public partial class ServiceEditWindow : Window
         ProjectStore? store, string scopeKey, string scopeLabel, PortRegistry? ports = null)
     {
         var dlg = new ServiceEditWindow(header, scopeLabel, new ServiceEntry(), ports, editing: null,
-                                        store, scopeKey) { Owner = owner };
+                                        store, scopeKey, pickScope: true) { Owner = owner };
         if (dlg.ShowDialog() != true) return null;
         return (dlg.Result, dlg._picker?.ScopeKey ?? scopeKey);
     }

@@ -2213,9 +2213,15 @@ public partial class ConfigWindow : Window
     // arriba. Un botón "lanzar" acá te haría arrancar servicios sin ver si ya corrían.
 
     /// <summary>Un servicio del scope elegido. <see cref="PoolIndex"/> es su índice REAL en la pool.</summary>
+    /// <remarks>
+    /// <see cref="Instances"/> &gt; 0 = es una PLANTILLA por worktree: se muestra como UNA fila (acá se
+    /// define, mueve y copia la plantilla, no sus instancias) anotada con cuántos worktrees cubre.
+    /// <see cref="IsBroken"/> y <see cref="PortDuplicated"/> miran entonces TODAS sus instancias: que
+    /// wt3 tenga el directorio roto es un problema de la plantilla.
+    /// </remarks>
     private sealed record CmdRow(int PoolIndex, string Title, string Command, string WorkDir,
                                  int Port, string Url, bool AutoStarts, bool IsBroken,
-                                 bool PortDuplicated);
+                                 bool PortDuplicated, int Instances = 0, bool NoRepoRoot = false);
 
     private const string CmdDragFormat = "AmpzDesktopBooster.CommandDrag";
 
@@ -2257,11 +2263,28 @@ public partial class ConfigWindow : Window
 
         CmdList.Items.Clear();
 
+        // Las plantillas se expanden con la MISMA expansión que la ventana del atajo (una sola regla
+        // de directorio/puerto por instancia), sólo para contar y marcar; la fila sigue siendo una.
+        string root = _projects.GetRepoRoot(_scope);
+        string ctx = ServiceExpansion.ContextNameOf(_scope);
+
         var rows = new List<CmdRow>();
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i];
             if (!SearchQuery.Matches(terms, e.Title, e.Command, e.WorkDir, e.Url, e.Port.ToString())) continue;
+
+            if (e.PerWorktree)
+            {
+                var inst = ServiceExpansion.Expand(new[] { e }, root, ctx);
+                bool noRoot = inst.Any(x => x.Service.MissingRepoRoot);
+                rows.Add(new CmdRow(i, e.Title, e.Command, e.WorkDir, e.Port, e.Url,
+                    ServiceLauncher.IsGroupLaunchable(e),
+                    inst.Any(x => ServicesWindow.IsBrokenDir(x.Service)),
+                    inst.Any(x => x.Service.Port > 0 && duplicated.Contains(x.Service.Port)),
+                    noRoot ? 0 : inst.Count, noRoot));
+                continue;
+            }
 
             rows.Add(new CmdRow(i, e.Title, e.Command, e.WorkDir, e.Port, e.Url,
                 ServiceLauncher.IsGroupLaunchable(e),
@@ -2293,7 +2316,9 @@ public partial class ConfigWindow : Window
         var panel = new StackPanel();
 
         string marks = (row.AutoStarts ? " ⏩" : "") + (row.Url != "" ? " 🌐" : "")
-                     + (row.PortDuplicated ? " ⛔" : "");
+                     + (row.PortDuplicated ? " ⛔" : "")
+                     + (row.Instances > 0 ? "   " + string.Format(Loc.T("Config.CmdsTemplateMark"), row.Instances) : "")
+                     + (row.NoRepoRoot ? "   " + Loc.T("Config.CmdsTemplateNoRoot") : "");
         panel.Children.Add(new TextBlock
         {
             Text = (row.IsBroken ? "⚠ " : "") + row.Title + marks,
@@ -2306,7 +2331,8 @@ public partial class ConfigWindow : Window
         // El puerto va DELANTE del comando y no en una columna aparte: es el campo que más se
         // consulta de un vistazo (es la identidad del servidor y la clave del registro de puertos),
         // y una columna propia lo alejaría del texto que lo explica.
-        string sub = row.Port > 0 ? $":{row.Port}  ·  " : "";
+        // En una plantilla el puerto es la BASE: "base+N" lo dice sin tener que abrirla.
+        string sub = row.Port > 0 ? (row.Instances > 0 || row.NoRepoRoot ? $":{row.Port}+N  ·  " : $":{row.Port}  ·  ") : "";
         // Sin comando la fila puede ser de sólo monitoreo (puerto pelado, migrada del viejo
         // ports.json) o de SÓLO URL. Rotularlas igual haría que la segunda se lea como si le
         // faltara algo, cuando en realidad está completa: su acción es abrir el browser.
@@ -2390,10 +2416,7 @@ public partial class ConfigWindow : Window
                                               VarScopeLabel(_scope), _projects.Ports);
         if (added is not { } a) return;
 
-        var entry = a.Entry;
-        _projects.GetServicePoolFor(a.ScopeKey)
-                 .Add(entry.Title, entry.Command, entry.WorkDir, entry.Port, entry.Url,
-                      entry.AutoStart, entry.CloseOnExit, entry.RunElevated);
+        _projects.GetServicePoolFor(a.ScopeKey).Add(a.Entry);
         RefreshScopeTree(a.ScopeKey); // ver NewVariable: el árbol salta al scope elegido
     }
 
@@ -2409,7 +2432,7 @@ public partial class ConfigWindow : Window
 
         var entry = ServiceEditWindow.Show(this, Loc.T("Services.DlgEditTitle"),
                                            VarScopeLabel(_scope), live[row.PoolIndex],
-                                           _projects.Ports);
+                                           _projects.Ports, _projects, _scope);
         if (entry is null) return;
 
         _projects.UpdateService(_scope, row.PoolIndex, entry);
@@ -2475,9 +2498,17 @@ public partial class ConfigWindow : Window
         var list = indices.ToList();
         if (list.Count == 0) return false;
 
-        if (!ReportScopeResult(_projects.MoveServices(fromScope, targetKey, list, copy, out var reassigned),
+        if (!ReportScopeResult(_projects.MoveServices(fromScope, targetKey, list, copy, out var reassigned,
+                                                      out bool rootCarried),
                 VarScopeLabel(targetKey)))
             return false;
+
+        // Una plantilla que aterrizó en un scope sin raíz de repo se llevó la del origen (ver
+        // ProjectStore.MoveServices): se AVISA, porque es un dato del scope destino que cambió solo.
+        if (rootCarried)
+            MessageBox.Show(this,
+                string.Format(Loc.T("Config.CmdsRootCarried"), _projects.GetRepoRoot(targetKey)),
+                Loc.T("Config.CmdsTitle"), MessageBoxButton.OK, MessageBoxImage.Information);
 
         // La copia NO se lleva el puerto (duplicarlo es justo lo que el registro prohíbe): sale con
         // el primer libre. Se AVISA siempre — un campo que cambia solo y en silencio es peor que la
@@ -2503,7 +2534,9 @@ public partial class ConfigWindow : Window
     /// </summary>
     private static string CmdFingerprint(ServiceEntry e) => ScopeClipboard.Fingerprint(
         e.Title, e.Command, e.WorkDir, e.Port.ToString(), e.Url, e.AutoStart?.ToString() ?? "",
-        e.CloseOnExit.ToString(), e.RunElevated.ToString());
+        e.CloseOnExit.ToString(), e.RunElevated.ToString(), e.PerWorktree.ToString(),
+        e.PortOverrides is null ? "" : string.Join(",", e.PortOverrides.OrderBy(kv => kv.Key)
+                                                                       .Select(kv => $"{kv.Key}={kv.Value}")));
 
     private static List<string> CmdFingerprints(IReadOnlyList<ServiceEntry> entries) =>
         entries.Select(CmdFingerprint).ToList();

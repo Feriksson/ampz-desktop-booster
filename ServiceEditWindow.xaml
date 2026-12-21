@@ -164,7 +164,22 @@
             <TextBlock Text="{loc:Translate Services.FldTitle}" />
             <TextBox x:Name="TitleBox" />
 
-            <TextBlock Text="{loc:Translate Services.FldWorkDir}" />
+            <!-- PLANTILLA POR WORKTREE: el mismo comando corre en cada worktree del repo del scope.
+                 Va ANTES del directorio porque cambia lo que el directorio SIGNIFICA (relativo a cada
+                 worktree) y lo que el puerto significa (base + N): leerlo después de cargarlos
+                 obligaría a volver para arriba a corregirlos. -->
+            <CheckBox x:Name="PerWorktreeBox" Foreground="#E6E6EA" FontSize="12"
+                      Content="{loc:Translate Services.FldPerWorktree}" Margin="0,2,0,4" />
+            <TextBlock x:Name="PerWorktreeHint" Foreground="#6E6E78" FontSize="10"
+                       TextWrapping="Wrap" Margin="0,0,0,8" />
+            <StackPanel x:Name="RepoRootPanel" Visibility="Collapsed">
+                <TextBlock Text="{loc:Translate Services.FldRepoRoot}" />
+                <TextBox x:Name="RepoRootBox" Margin="0,0,0,4" />
+                <TextBlock x:Name="RepoRootHint" Foreground="#6E6E78" FontSize="10"
+                           TextWrapping="Wrap" Margin="0,0,0,10" />
+            </StackPanel>
+
+            <TextBlock x:Name="WorkDirLabel" Text="{loc:Translate Services.FldWorkDir}" />
             <TextBox x:Name="WorkDirBox" />
 
             <TextBlock Text="{loc:Translate Services.FldCommand}" />
@@ -178,8 +193,14 @@
                        FontFamily="Consolas" Foreground="#7FB8D4"
                        Visibility="Collapsed" Margin="0,0,0,10" />
 
-            <TextBlock Text="{loc:Translate Services.FldPort}" />
+            <TextBlock x:Name="PortLabel" Text="{loc:Translate Services.FldPort}" />
             <TextBox x:Name="PortBox" Margin="0,0,0,4" />
+            <!-- Excepciones de puerto por worktree ("0=5178"): sólo en una plantilla. Existen por un
+                 caso real (el integrador quedó con un puerto que no sigue la regla base + N). -->
+            <StackPanel x:Name="PortOverridesPanel" Visibility="Collapsed">
+                <TextBlock Text="{loc:Translate Services.FldPortOverrides}" Margin="0,4,0,3" />
+                <TextBox x:Name="PortOverridesBox" Margin="0,0,0,4" />
+            </StackPanel>
 
 
             <!-- El choque de puerto se avisa MIENTRAS tipeás, no recién al aceptar: enterarte de que

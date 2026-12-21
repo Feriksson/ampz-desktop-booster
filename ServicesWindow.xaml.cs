@@ -91,8 +91,20 @@ public partial class ServicesWindow : Window
     private sealed class Row : INotifyPropertyChanged
     {
         public required RowScope Scope { get; init; }
-        /// <summary>Índice a la entry real en SU pool (-1 en separadores).</summary>
+        /// <summary>
+        /// Índice a la entry real en SU pool (-1 en separadores). En una instancia de plantilla es el
+        /// índice de la PLANTILLA: editar o borrar la fila de wt2 es editar o borrar la plantilla.
+        /// </summary>
         public required int PoolIndex { get; init; }
+        /// <summary>
+        /// El servicio CONCRETO que se lanza y al que se le mira el puerto (ver
+        /// <see cref="ServiceInstance.Service"/>): la entry viva para uno común, la instancia ya
+        /// resuelta (directorio, puerto, pestaña) para una plantilla. Null en separadores.
+        /// </summary>
+        public ServiceEntry? Service { get; init; }
+        /// <summary>N del worktree si la fila es una instancia de plantilla, -1 si es un servicio común.</summary>
+        public int Worktree { get; init; } = -1;
+        public bool IsTemplate => Worktree >= 0;
         /// <summary>
         /// La pool dueña de la fila (null en separadores). Viaja EN la fila y no se deduce del scope:
         /// con "otros espacios" hay N pools de scope Other, y el scope solo ya no dice cuál es.
@@ -186,7 +198,9 @@ public partial class ServicesWindow : Window
             get
             {
                 // El ⏩ de auto-start ya NO va acá: tiene su propia columna (ver AutoIcon).
-                string t = Title;
+                // El wtN va DELANTE del título: es lo que distingue cuatro filas del mismo comando, y
+                // leído primero agrupa la lista de un vistazo (ya viene ordenada por instancia).
+                string t = IsTemplate ? $"wt{Worktree} · {Title}" : Title;
                 if (HasUrl) t += " 🌐";
                 if (IsPortDuplicated) t += " ⛔";
                 return IsBroken ? "⚠ " + t : t;
@@ -284,7 +298,13 @@ public partial class ServicesWindow : Window
         // grises (se lanzan, no se editan); en la global no hay grises —todo se edita— y repetir esa
         // frase ahí describiría una restricción que no existe.
         HintsText.Text = Loc.T("Services.Hints") + " · "
-                       + Loc.T(IsGlobalPrimary ? "Services.HintsGlobal" : "Services.HintsScoped");
+                       + Loc.T(IsGlobalPrimary ? "Services.HintsGlobal" : "Services.HintsScoped")
+                       + " · " + Loc.T("Services.HintsWorktree");
+
+        // Abrir la ventana es el momento de ver el worktree que creaste recién: se olvida lo que la
+        // detección tenía cacheado y cada raíz se vuelve a preguntar a git (una vez, en el primer
+        // armado de la lista). Ver WorktreeCatalog.
+        WorktreeCatalog.Invalidate();
 
         ServiceList.ItemsSource = _rows;
         RefreshList();
@@ -297,6 +317,7 @@ public partial class ServicesWindow : Window
         LaunchElevatedBtn.Click += (_, _) => PrimaryAction(forceElevated: true);
         VisitBtn.Click += (_, _) => OpenInBrowser();
         LaunchAllBtn.Click += (_, _) => LaunchMissingWithFeedback();
+        LaunchWorktreeBtn.Click += (_, _) => LaunchSelectedWorktree();
         AddBtn.Click += (_, _) => AddNew();
         EditBtn.Click += (_, _) => EditSelected();
         DeleteBtn.Click += (_, _) => DeleteSelected();
@@ -422,17 +443,23 @@ public partial class ServicesWindow : Window
         ProjectPathsWindow.ResolveScopeColumns(pool.Key, scope == RowScope.Global, _store,
                                                out string project, out string module, out var moduleBrush);
 
-        var matches = pool.Entries
-            .Select((e, i) => (e, i))
-            .Where(t => Matches(t.e, filter, project, module))
-            .OrderBy(t => t.e.Title, StringComparer.CurrentCultureIgnoreCase);
+        // Se recorren las entradas EXPANDIDAS: una plantilla da una fila por worktree. Orden: los
+        // servicios comunes primero y después cada instancia junta (wt0, wt1…), por título adentro
+        // — así "lo de wt2" se lee como un bloque, que es como se piensa al trabajar en un worktree.
+        var matches = pool.Expanded
+            .Where(inst => Matches(inst.Service, filter, project, module, inst.Worktree))
+            .OrderBy(inst => inst.Worktree)
+            .ThenBy(inst => inst.Service.Title, StringComparer.CurrentCultureIgnoreCase);
 
-        foreach (var (e, i) in matches)
+        foreach (var inst in matches)
         {
+            var e = inst.Service;
             _rows.Add(new Row
             {
                 Scope = scope,
-                PoolIndex = i,
+                PoolIndex = inst.SourceIndex,
+                Service = e,
+                Worktree = inst.Worktree,
                 Pool = pool,
                 Editable = scope == RowScope.Own || (scope == RowScope.Other && IsGlobalPrimary),
                 Title = e.Title,
@@ -459,9 +486,10 @@ public partial class ServicesWindow : Window
     /// mismos textos que muestran las columnas, así que lo que matchea se ve. Palabra por palabra
     /// (<see cref="SearchQuery"/>): cada una en alguno de esos campos.
     /// </summary>
-    private static bool Matches(ServiceEntry e, string filter, string project, string module) =>
+    private static bool Matches(ServiceEntry e, string filter, string project, string module, int worktree) =>
         filter == ""
-        || SearchQuery.Matches(filter, e.Title, e.Command, e.WorkDir, e.Url, e.Port.ToString(), project, module);
+        || SearchQuery.Matches(filter, e.Title, e.Command, e.WorkDir, e.Url, e.Port.ToString(), project, module,
+                               worktree >= 0 ? $"wt{worktree}" : "");
 
     /// <summary>Fila-rótulo (divisor de "otros espacios"). No es operable (ver estilo en el XAML).</summary>
     private static Row SeparatorRow(string text) => new()
@@ -482,6 +510,7 @@ public partial class ServicesWindow : Window
     public static bool IsBrokenDir(ServiceEntry e)
     {
         if (e.Command.Trim() == "") return false;  // sólo monitoreo o sólo URL: no corre nada
+        if (e.MissingRepoRoot) return true;        // plantilla sin raíz de repo: no hay dónde correr
         string dir = e.WorkDir.Trim();
         return dir == "" || !Directory.Exists(dir);
     }
@@ -572,6 +601,7 @@ public partial class ServicesWindow : Window
             case Key.Delete when !filterDeletes:    DeleteSelected();            break;
             case Key.K when Ctrl:                   KillSelected();              break;
             case Key.P when Ctrl:                   ToggleAllProjects();         break;
+            case Key.I when Ctrl:                   LaunchSelectedWorktree();    break;
 
             case Key.Down when inFilter && _rows.Count > 0:
                 SelectFirstSelectable();
@@ -619,11 +649,11 @@ public partial class ServicesWindow : Window
 
     private void LaunchRow(Row row, bool forceElevated = false)
     {
-        if (PoolOf(row) is not { } pool) return;
-        if (row.PoolIndex < 0 || row.PoolIndex >= pool.Entries.Count) return;
+        if (row.Service is not { } service) return;
 
-        // El flag persistido de la entry lo suma el launcher: acá sólo viaja el forzado.
-        var result = ServiceLauncher.Launch(pool.Entries[row.PoolIndex], forceElevated);
+        // El flag persistido de la entry lo suma el launcher: acá sólo viaja el forzado. Se lanza el
+        // servicio CONCRETO de la fila (en una plantilla, la instancia de ESE worktree).
+        var result = ServiceLauncher.Launch(service, forceElevated);
         if (result == LaunchResult.Ok) return;
 
         MessageBox.Show(LaunchErrorText(result, row), Loc.T("Services.WindowTitle"),
@@ -649,9 +679,8 @@ public partial class ServicesWindow : Window
         {
             if (row.HasCommand)
             {
-                if (PoolOf(row) is { } pool && row.PoolIndex >= 0 && row.PoolIndex < pool.Entries.Count)
+                if (row.Service is { } entry)
                 {
-                    var entry = pool.Entries[row.PoolIndex];
                     entries.Add(entry);
                     owner[entry] = row;
                 }
@@ -681,6 +710,7 @@ public partial class ServicesWindow : Window
         LaunchResult.WorkDirMissing => string.Format(Loc.T("Services.ErrWorkDirMissing"), row.WorkDir),
         LaunchResult.NoNetwork => Loc.T("Services.ErrTokenNoIp"),
         LaunchResult.NoPortToken => Loc.T("Services.ErrTokenNoPort"),
+        LaunchResult.NoRepoRoot => Loc.T("Services.ErrNoRepoRoot"),
         _ => Loc.T("Services.ErrNoCommand"),
     };
 
@@ -718,6 +748,34 @@ public partial class ServicesWindow : Window
             : new ServicePool?[] { _pool, _parentPool, _globalPool };
 
         return ServiceLauncher.LaunchGroupMissing(scoped, _groupLaunchedPortless);
+    }
+
+    /// <summary>
+    /// "Levantar ESTE worktree" (Ctrl+I / su botón): el arranque grupal recortado a la instancia de
+    /// la fila elegida — todas las plantillas de su pool en ese N. Es el gesto de "me pongo a
+    /// trabajar en wt2": sin él había que elegir sus seis filas a mano, que es justo la tarea
+    /// repetitiva que las plantillas vinieron a sacar.
+    ///
+    /// Mismas reglas que <see cref="LaunchMissing"/> (sólo lo que entra en «levantar todo», salteando
+    /// lo que ya escucha y lo sin-puerto ya disparado), y por el MISMO código
+    /// (<see cref="ServiceLauncher.LaunchGroupMissing(IEnumerable{ServiceEntry}, HashSet{string}?, bool)"/>):
+    /// un worktree es un recorte de "todo", no una regla nueva. Lo que NO entra en «levantar todo» se
+    /// sigue lanzando a mano con Enter.
+    /// </summary>
+    private void LaunchSelectedWorktree()
+    {
+        if (Selected is not { IsSeparator: false } row) return;
+        if (!row.IsTemplate || row.Pool is not { } pool)
+        {
+            MessageBox.Show(Loc.T("Services.NotAWorktreeRow"), Loc.T("Services.WindowTitle"),
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var services = pool.Expanded.Where(i => i.Worktree == row.Worktree).Select(i => i.Service);
+        if (ServiceLauncher.LaunchGroupMissing(services, _groupLaunchedPortless) == 0)
+            MessageBox.Show(string.Format(Loc.T("Services.NothingToLaunchWorktree"), row.Worktree),
+                Loc.T("Services.WindowTitle"), MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void LaunchMissingWithFeedback()
@@ -979,7 +1037,7 @@ public partial class ServicesWindow : Window
         var e = a.Entry;
         bool here = _store is null || string.Equals(a.ScopeKey, _pool.Key, StringComparison.OrdinalIgnoreCase);
         var target = here ? _pool : _store!.GetServicePoolFor(a.ScopeKey);
-        target.Add(e.Title, e.Command, e.WorkDir, e.Port, e.Url, e.AutoStart, e.CloseOnExit, e.RunElevated);
+        target.Add(e);
         RefreshList();
 
         // En otro espacio/contexto la fila no aparece en esta lista (salvo que sea el padre o la
@@ -1003,8 +1061,11 @@ public partial class ServicesWindow : Window
         // Se pasa la entry VIVA de la pool (no una copia): el registro de puertos la excluye por
         // referencia para que re-guardar sin tocar el puerto no se choque consigo mismo. El rótulo
         // de scope es el de la dueña: el diálogo tiene que decir dónde VIVE lo que estás tocando.
+        // Con el catálogo y la key de la dueña el diálogo ofrece la plantilla por worktree (la raíz del
+        // repo es del scope). En una fila de plantilla se edita la PLANTILLA y el diálogo lo dice:
+        // guardar cambia todos sus worktrees, no sólo el de la fila.
         var entry = ServiceEditWindow.Show(this, Loc.T("Services.DlgEditTitle"), pool.Label,
-                                           pool.Entries[row.PoolIndex], _ports);
+                                           pool.Entries[row.PoolIndex], _ports, _store, pool.Key);
         if (entry is null) return;
         pool.Update(row.PoolIndex, entry);
         RefreshList();
@@ -1014,6 +1075,16 @@ public partial class ServicesWindow : Window
     {
         if (Selected is not { } row || row.IsSeparator) return;
         if (!row.Editable) { ReadOnlyRow(row); return; }
+        // Borrar la fila de una plantilla borra la PLANTILLA (todos sus worktrees): se confirma,
+        // porque el gesto se hace sobre UNA fila y se lleva varias. Un servicio común sigue sin
+        // confirmación, como siempre.
+        if (row.IsTemplate && PoolOf(row) is { } owner)
+        {
+            int count = owner.Expanded.Count(i => i.SourceIndex == row.PoolIndex);
+            if (MessageBox.Show(string.Format(Loc.T("Services.DeleteTemplateConfirm"), row.Title, count),
+                    Loc.T("Services.WindowTitle"), MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                    MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        }
         // Misma razón que en EditSelected: se borra de la pool dueña de la fila.
         PoolOf(row)?.Delete(row.PoolIndex);
         RefreshList();
