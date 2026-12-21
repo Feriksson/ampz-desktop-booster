@@ -194,7 +194,18 @@
                        Visibility="Collapsed" Margin="0,0,0,10" />
 
             <TextBlock x:Name="PortLabel" Text="{loc:Translate Services.FldPort}" />
-            <TextBox x:Name="PortBox" Margin="0,0,0,4" />
+            <!-- «Sugerir puerto libre» al lado del campo: elegir un puerto a mano obligaba a ir y
+                 venir con el catálogo. En una plantilla sugiere una BASE libre en todos sus worktrees. -->
+            <Grid Margin="0,0,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="PortBox" Grid.Column="0" />
+                <Button x:Name="SuggestPortBtn" Grid.Column="1" Margin="6,0,0,0" Padding="10,2"
+                        Content="{loc:Translate Services.SuggestFreePort}"
+                        ToolTip="{loc:Translate Services.SuggestFreePortTip}" />
+            </Grid>
             <!-- Excepciones de puerto por worktree ("0=5178"): sólo en una plantilla. Existen por un
                  caso real (el integrador quedó con un puerto que no sigue la regla base + N). -->
             <StackPanel x:Name="PortOverridesPanel" Visibility="Collapsed">

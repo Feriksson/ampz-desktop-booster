@@ -66,6 +66,10 @@ public partial class ServiceEditWindow : Window
     private readonly bool _initialPerWorktree;
     private readonly Dictionary<string, int>? _initialOverrides;
 
+    private bool _perWorktreeTouched;
+
+    private bool ScopeHasRepoRoot() => _store is not null && _store.GetRepoRoot(CurrentScopeKey) != "";
+
     /// <summary>Scope donde va a quedar el servicio: el elegido en el picker o, en una edición, el suyo.</summary>
     private string CurrentScopeKey => _picker?.ScopeKey ?? _scopeKey ?? ProjectStore.GlobalScope;
 
@@ -93,6 +97,7 @@ public partial class ServiceEditWindow : Window
                 UpdateScopeText();
                 // La raíz es DEL SCOPE: elegir otro destino muestra la de ése (o vacía para cargarla).
                 RepoRootBox.Text = _store!.GetRepoRoot(CurrentScopeKey);
+                if (!_perWorktreeTouched) PerWorktreeBox.IsChecked = ScopeHasRepoRoot();
                 UpdateTemplateUi();
             });
             UpdateScopeText();
@@ -121,6 +126,12 @@ public partial class ServiceEditWindow : Window
         {
             RepoRootBox.Text = store.GetRepoRoot(CurrentScopeKey);
         }
+        // Un ALTA en un scope que ya tiene raíz de repo nace PLANTILLA: ahí los comandos corren en
+        // cada worktree, y uno nuevo que naciera común quedaba "pelado" (sin ×N) sin que nadie lo
+        // pidiera. Si el usuario toca la casilla, su elección manda aunque cambie de scope.
+        if (pickScope && editing is null && store is not null)
+            PerWorktreeBox.IsChecked = ScopeHasRepoRoot();
+        PerWorktreeBox.Click += (_, _) => _perWorktreeTouched = true;
         PerWorktreeBox.Checked += (_, _) => UpdateTemplateUi();
         PerWorktreeBox.Unchecked += (_, _) => UpdateTemplateUi();
         // La detección (git) corre al SALIR del campo y no en cada tecla: cada prefijo tipeado de un
@@ -166,6 +177,8 @@ public partial class ServiceEditWindow : Window
         UpdateUrlHint();
 
         OkBtn.Click += (_, _) => Accept();
+        SuggestPortBtn.Click += (_, _) => SuggestPort();
+        SuggestPortBtn.IsEnabled = _ports is not null;
         CancelBtn.Click += (_, _) => { DialogResult = false; };
         Loaded += (_, _) => { TitleBox.Focus(); TitleBox.SelectAll(); };
     }
@@ -411,6 +424,30 @@ public partial class ServiceEditWindow : Window
         return result.Count == 0 ? null : result;
     }
 
+    /// <summary>
+    /// Carga el primer puerto libre del catálogo a partir del que está tipeado (o desde el inicio del
+    /// registro si está vacío). En una plantilla es la primera BASE cuyo base + N queda libre en
+    /// todos los worktrees, el mismo cálculo que ya ofrecía el aviso de choque.
+    /// </summary>
+    private void SuggestPort()
+    {
+        if (_ports is null) return;
+        int from = int.TryParse(PortBox.Text.Trim(), out int typed) && typed is > 0 and <= 65535 ? typed : 0;
+        int free = IsTemplate
+            ? SuggestFreeBase(from, ParseOverrides(PortOverridesBox.Text, out _))
+            : _ports.SuggestFree(from, null, _editing);
+        if (free <= 0) return;
+        PortBox.Text = free.ToString(CultureInfo.InvariantCulture);
+        PortBox.Focus();
+        PortBox.SelectAll();
+    }
+
+    private static bool DirLooksValid(string path)
+    {
+        try { return Directory.Exists(path); }
+        catch { return false; } // un path con caracteres inválidos tampoco es un directorio
+    }
+
     /// <summary>Lo que el usuario dejó cargado. Sólo se lee si <c>ShowDialog</c> devolvió true.</summary>
     private ServiceEntry Result { get; set; } = new();
 
@@ -437,6 +474,19 @@ public partial class ServiceEditWindow : Window
                 ReportTemplateConflict(port, overrides, hit);
                 return;
             }
+        }
+
+        // Un directorio que no existe se AVISA antes de guardar (caso real: el comando pegado en el
+        // campo de directorio, que queda arriba). Se pregunta en vez de bloquear porque puede ser un
+        // worktree que todavía no se creó; en una plantilla se mira en el integrador (wt0 = la raíz).
+        if (workDir != "" && !DirLooksValid(template ? Path.Combine(root, workDir) : workDir)
+            && MessageBox.Show(string.Format(Loc.T("Services.WorkDirMissingConfirm"), workDir),
+                   Loc.T("Services.WindowTitle"), MessageBoxButton.YesNo, MessageBoxImage.Warning)
+               != MessageBoxResult.Yes)
+        {
+            WorkDirBox.Focus();
+            WorkDirBox.SelectAll();
+            return;
         }
 
         // ⛔ UN PUERTO, UN DUEÑO — en TODO el catálogo (ver PortRegistry para el porqué del alcance).
