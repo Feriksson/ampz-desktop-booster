@@ -165,7 +165,7 @@ The **bar** lives at the bottom of every desktop — system stats, the active ta
 | `Win + F2` | "Open with" (over the active Explorer path) |
 | `Win + F3` | Environment variables |
 | `Win + F5` | Docker panel |
-| `Win + F6` | Toggle pin on the active window (full pin management lives in Config → Pins) |
+| `Win + F6` | **Downloads with yt-dlp** — paste a URL, pick a folder, watch the console output live (needs `winget install yt-dlp.yt-dlp`) |
 | `Win + F9` | Whitelist the active app on the current desktop (protections are managed in Config → Protections) |
 | `Win + F11` | Open Downloads |
 | `Win + F12` | Refresh-rate (Hz) picker — re-press cycles, releasing `Win` applies |

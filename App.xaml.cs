@@ -245,9 +245,9 @@ public partial class App : Application
         // Gobierno de ventanas: enforcement de pins + restricciones (hook EVENT_OBJECT_SHOW).
         _governor = new WindowGovernor(desktops, pins, restrictions);
 
-        // Hook global de teclado + ruteo (navegación, espacios, paneles, pins, restricciones).
+        // Hook global de teclado + ruteo (navegación, espacios, paneles, descargas, restricciones).
         _hotkeys = new HotkeyService();
-        _router = new HotkeyRouter(_hotkeys, desktops, _desktopConfig, dynamicDesks, projects, _appsConfig, pins, restrictions,
+        _router = new HotkeyRouter(_hotkeys, desktops, _desktopConfig, dynamicDesks, projects, _appsConfig, restrictions,
             appShortcuts, () =>
         {
             int c = desktops.Current;

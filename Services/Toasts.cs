@@ -8,7 +8,7 @@ namespace AmpzDesktopBooster.Services;
 
 /// <summary>
 /// Servicio central de notificaciones toast. Reemplaza los toasts del legacy (con su fade-out).
-/// Acentos por tipo (verde anclado / azul movido / ámbar protección / rojo error) y apilado:
+/// Acentos por tipo (verde éxito / azul movido / ámbar protección / rojo error) y apilado:
 /// si saltan varios seguidos, se acomodan uno debajo del otro arriba-centro de la pantalla.
 ///
 /// Thread-safe-ish: siempre marshalea al Dispatcher de UI (el enforcement corre en timers de UI,
@@ -16,7 +16,7 @@ namespace AmpzDesktopBooster.Services;
 /// </summary>
 public static class Toasts
 {
-    public enum Kind { Pin, Move, Protect, Info, Error, Success }
+    public enum Kind { Move, Protect, Info, Error, Success }
 
     private const double TopMargin = 20;
 
@@ -29,12 +29,6 @@ public static class Toasts
 
     // Toasts vivos, para apilarlos. Se limpian al cerrarse.
     private static readonly List<ToastWindow> Live = new();
-
-    public static void Pinned(string proc, string deskName) =>
-        Show(Kind.Pin, $"📌  {Loc.T("Toast.PinnedTo")}  {deskName}", proc);
-
-    public static void Unpinned(string proc, string deskName) =>
-        Show(Kind.Info, $"📍  {Loc.T("Toast.UnpinnedFrom")}  {deskName}", proc);
 
     public static void MovedByPin(string what, string deskName) =>
         Show(Kind.Move, $"{Loc.T("Toast.MovedByPin")}  →  {deskName}", what);
@@ -113,8 +107,7 @@ public static class Toasts
 
     private static Color AccentFor(Kind kind) => kind switch
     {
-        Kind.Pin     => Color.FromRgb(0x44, 0xDD, 0x88), // verde
-        Kind.Success => Color.FromRgb(0x44, 0xDD, 0x88), // verde (mismo acento de éxito)
+        Kind.Success => Color.FromRgb(0x44, 0xDD, 0x88), // verde
         Kind.Move    => Color.FromRgb(0x66, 0xAA, 0xFF), // azul
         Kind.Protect => Color.FromRgb(0xFF, 0xB7, 0x4D), // ámbar
         Kind.Error   => Color.FromRgb(0xE5, 0x73, 0x57), // rojo

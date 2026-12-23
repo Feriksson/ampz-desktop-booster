@@ -1,0 +1,129 @@
+<Window x:Class="AmpzDesktopBooster.YtDlpWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:AmpzDesktopBooster.Services.Localization"
+        Title="{loc:Translate YtDlp.WindowTitle}"
+        Width="820" Height="640" MinWidth="600" MinHeight="440"
+        WindowStyle="None" ResizeMode="CanResize"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="True" Topmost="False"
+        Background="#1E1E1E" UseLayoutRounding="True"
+        FontFamily="Segoe UI">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/DarkScrollBar.xaml" />
+                <ResourceDictionary Source="Themes/KnowledgeDialog.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <Style TargetType="TextBox">
+                <Setter Property="Background" Value="{StaticResource Input}" />
+                <Setter Property="Foreground" Value="{StaticResource Fg}" />
+                <Setter Property="CaretBrush" Value="{StaticResource Fg}" />
+                <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+                <Setter Property="Padding" Value="6,6" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="FieldLabel" TargetType="Label">
+                <Setter Property="Foreground" Value="{StaticResource FgMuted}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Padding" Value="0,0,0,4" />
+            </Style>
+            <Style x:Key="FieldError" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{StaticResource ErrorText}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="Margin" Value="0,4,0,0" />
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Setter Property="AutomationProperties.LiveSetting" Value="Assertive" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Border BorderBrush="#33FFFFFF" BorderThickness="1" Padding="16">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Sin barra de título del sistema, el encabezado es de donde se arrastra la ventana
+                 (Background transparente: sin él, el hueco a la derecha del texto no recibe el click). -->
+            <Border x:Name="HeaderBar" Grid.Row="0" Background="Transparent" Padding="0,0,0,12">
+                <TextBlock Text="{loc:Translate YtDlp.WindowTitle}" Foreground="{StaticResource Fg}"
+                           FontSize="16" FontWeight="SemiBold" />
+            </Border>
+
+            <StackPanel Grid.Row="1" Margin="0,0,0,12">
+                <Label Style="{StaticResource FieldLabel}" Content="{loc:Translate YtDlp.UrlLabel}"
+                       Target="{Binding ElementName=UrlBox}" />
+                <TextBox x:Name="UrlBox" AutomationProperties.Name="{loc:Translate YtDlp.UrlLabel}" />
+                <TextBlock x:Name="UrlError" Style="{StaticResource FieldError}" />
+            </StackPanel>
+
+            <StackPanel Grid.Row="2" Margin="0,0,0,14">
+                <Label Style="{StaticResource FieldLabel}" Content="{loc:Translate YtDlp.FolderLabel}"
+                       Target="{Binding ElementName=FolderBox}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="FolderBox" AutomationProperties.Name="{loc:Translate YtDlp.FolderLabel}" />
+                    <Button x:Name="BrowseBtn" Grid.Column="1" Margin="8,0,0,0"
+                            Content="{loc:Translate YtDlp.BtnBrowse}" />
+                    <Button x:Name="OpenFolderBtn" Grid.Column="2" Margin="8,0,0,0"
+                            Content="{loc:Translate YtDlp.BtnOpenFolder}" />
+                </Grid>
+                <TextBlock x:Name="FolderError" Style="{StaticResource FieldError}" />
+            </StackPanel>
+
+            <!-- Descargar y Cancelar ocupan el MISMO lugar y se alternan: nunca hay dos a la vez. -->
+            <Grid Grid.Row="3" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid MinWidth="130">
+                    <Button x:Name="DownloadBtn" Style="{StaticResource Primary}" IsDefault="True"
+                            Content="{loc:Translate YtDlp.BtnDownload}" />
+                    <Button x:Name="CancelBtn" Visibility="Collapsed"
+                            Content="{loc:Translate Prompt.Cancel}" />
+                </Grid>
+                <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusText" Foreground="{StaticResource Fg}" FontSize="13"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <ProgressBar x:Name="Progress" Height="6" Margin="0,6,0,0" Visibility="Hidden"
+                                 Background="{StaticResource Input}" Foreground="{StaticResource Accent}"
+                                 BorderThickness="0" Maximum="100"
+                                 AutomationProperties.Name="{loc:Translate YtDlp.ProgressName}" />
+                </StackPanel>
+            </Grid>
+
+            <!-- RichTextBox y no una lista: se puede seleccionar y copiar texto a través de varias
+                 líneas, y aun así pintar las de error. -->
+            <RichTextBox x:Name="Output" Grid.Row="4" IsReadOnly="True" IsReadOnlyCaretVisible="True"
+                         IsUndoEnabled="False" Background="{StaticResource Panel}" Foreground="#E6E6EA"
+                         BorderBrush="#333" FontFamily="Consolas" FontSize="13" Padding="6"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                         AutomationProperties.Name="{loc:Translate YtDlp.OutputName}" />
+
+            <DockPanel Grid.Row="5" Margin="0,12,0,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="MinimizeBtn" Content="{loc:Translate Notes.BtnMinimize}" />
+                    <Button x:Name="CloseBtn" Margin="8,0,0,0" IsCancel="True"
+                            Content="{loc:Translate Paths.BtnClose}" />
+                </StackPanel>
+                <TextBlock x:Name="HintText" Foreground="{StaticResource FgMuted}" FontSize="12"
+                           TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+            </DockPanel>
+        </Grid>
+    </Border>
+</Window>

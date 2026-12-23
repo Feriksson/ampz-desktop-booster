@@ -42,7 +42,6 @@ public sealed class HotkeyRouter
     private readonly DynamicDeskStore _dynamicDesks;
     private readonly ProjectStore _projects;
     private readonly AppsConfig _apps;
-    private readonly PinStore _pins;
     private readonly RestrictionStore _restrictions;
     private readonly AppShortcutStore _shortcuts;
     private readonly Action _refreshCurrentDesk;
@@ -81,6 +80,8 @@ public sealed class HotkeyRouter
     private ShortcutsHelperWindow? _shortcutsWindow;
     // Picker de Hz abierto (Win+F12). Instancia única: re-press cicla; soltar Win aplica.
     private HzWindow? _hzWindow;
+    // Descargas con yt-dlp (Win+F6). Instancia única: re-press la trae al frente.
+    private YtDlpWindow? _ytDlpWindow;
     // Launcher de Win+NumpadEnter: paso 1 (espacio) y/o paso 2 (contexto), nunca los dos a la vez —
     // el setter se cierra apenas encadena el picker (ver ProjectSetterWindow.StageChanged). El
     // re-press con CUALQUIERA de los dos abierto cierra el launcher (y el desk actual, si es dinámico).
@@ -137,7 +138,7 @@ public sealed class HotkeyRouter
 
     public HotkeyRouter(HotkeyService hotkeys, DesktopService desktops, DesktopConfig deskConfig,
         DynamicDeskStore dynamicDesks, ProjectStore projects,
-        AppsConfig apps, PinStore pins, RestrictionStore restrictions, AppShortcutStore shortcuts,
+        AppsConfig apps, RestrictionStore restrictions, AppShortcutStore shortcuts,
         Action refreshCurrentDesk, TaskSessionStore taskSession, Action refreshTaskWidget)
     {
         _desktops = desktops;
@@ -157,7 +158,6 @@ public sealed class HotkeyRouter
             _credentialsWindow?.Close();
         };
         _apps = apps;
-        _pins = pins;
         _restrictions = restrictions;
         _shortcuts = shortcuts;
         _refreshCurrentDesk = refreshCurrentDesk;
@@ -189,7 +189,7 @@ public sealed class HotkeyRouter
                 case VK_F2:    ShowAbrirCon();                          break;
                 case VK_F3:    new EnvVarsWindow().ShowFocused();       break;
                 case VK_F5:    new DockerWindow().ShowFocused();        break;
-                case VK_F6:    TogglePinCurrent();                      break;
+                case VK_F6:    ShowYtDlp();                             break;
                 case VK_F9:    ShowWhitelistPicker();                   break;
                 case VK_F11:   QuickActions.OpenDownloads(_desktops);   break;
                 case VK_F12:   ShowOrCycleHz();                         break;
@@ -199,43 +199,32 @@ public sealed class HotkeyRouter
         });
     }
 
-    // ── Pins (Win+F6 toggle; la gestión completa vive en Config → Anclajes) ──────
+    // ── Descargas con yt-dlp (Win+F6) ────────────────────────────────────────────
 
-    private void TogglePinCurrent()
+    /// <summary>
+    /// Win+F6: abre la ventana de descargas o la trae ACÁ, al frente y con la URL lista para pegar
+    /// otra. Instancia única y nunca la cierra (puede haber una descarga en curso). No pertenece a
+    /// ningún espacio, así que si vive en otro escritorio se muda al actual, igual que el playbooker.
+    /// </summary>
+    private void ShowYtDlp()
     {
-        IntPtr hwnd = WindowMethods.GetForegroundWindow();
-        if (hwnd == IntPtr.Zero) return;
-        string proc = WindowMethods.ProcessNameOf(hwnd);
-        if (proc == "") return;
-
-        if (_pins.IsBlocked(proc))
+        if (_ytDlpWindow is not null)
         {
-            MessageBox.Show(string.Format(Loc.T("Router.CannotPin"), proc), Loc.T("Router.PinTitle"),
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(_ytDlpWindow).Handle;
+            int current = _desktops.Current;
+            int home = _desktops.GetWindowDesktop(hwnd);
+            if (home >= 0 && home != current) _desktops.SendWindowTo(hwnd, current, follow: false);
+            WindowActivation.CloseEphemeralWindows(_ytDlpWindow);
+            _ytDlpWindow.BringToFront(); // también la restaura si estaba minimizada
+            _ytDlpWindow.FocusUrl();
             return;
         }
-
-        if (_pins.TryGet(proc, out string pinnedTo))
-        {
-            // pinnedTo YA es el nombre del desk anclado (el store es por nombre).
-            if (MessageBox.Show(string.Format(Loc.T("Router.UnpinConfirm"), proc, pinnedTo), Loc.T("Router.UnpinTitle"),
-                    MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
-            {
-                _pins.Unpin(proc);
-                Toasts.Unpinned(proc, pinnedTo);
-            }
-        }
-        else
-        {
-            // Anclamos por NOMBRE del desk actual, no por su índice (que cambia al reordenar).
-            string deskName = _desktops.GetName(_desktops.Current);
-            if (MessageBox.Show(string.Format(Loc.T("Router.PinConfirm"), proc, deskName), Loc.T("Router.PinTitle"),
-                    MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
-            {
-                _pins.Pin(proc, deskName);
-                Toasts.Pinned(proc, deskName);
-            }
-        }
+        // Ventana de trabajo largo: mismas tres piezas que Notas (ver ShowProjectNotes).
+        _ytDlpWindow = new YtDlpWindow();
+        _ytDlpWindow.Closed += (_, _) => _ytDlpWindow = null;
+        _ytDlpWindow.RearmHookOnMinimize();
+        _ytDlpWindow.ShowFocused(closeOnDeactivate: false);
+        WindowActivation.CloseEphemeralWindows(_ytDlpWindow);
     }
 
     // ── Restricciones (Win+F9 permitir app; proteger/whitelist viven en Config → Protecciones) ──
