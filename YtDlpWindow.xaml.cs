@@ -46,6 +46,8 @@ public partial class YtDlpWindow : Window
     private CancellationTokenSource? _cancel; // no null = hay una descarga en curso
     private Task<YtDlpResult>? _job;
 
+    private bool _checkingFolder;             // evita que un doble Enter arranque dos veces
+
     private bool IsRunning => _cancel is not null;
 
     public YtDlpWindow()
@@ -58,8 +60,8 @@ public partial class YtDlpWindow : Window
 
         DownloadBtn.Click += async (_, _) => await StartAsync();
         CancelBtn.Click += (_, _) => CancelDownload();
-        BrowseBtn.Click += (_, _) => Browse();
-        OpenFolderBtn.Click += (_, _) => OpenFolder();
+        BrowseBtn.Click += async (_, _) => await BrowseAsync();
+        OpenFolderBtn.Click += async (_, _) => await OpenFolderAsync();
         MinimizeBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseBtn.Click += (_, _) => Close();
         UrlBox.TextChanged += (_, _) => SetError(UrlError, null);
@@ -105,7 +107,7 @@ public partial class YtDlpWindow : Window
 
     private async Task StartAsync()
     {
-        if (IsRunning) return;
+        if (IsRunning || _checkingFolder) return;
 
         string url = UrlBox.Text.Trim();
         // "Copiar como ruta de acceso" del Explorer trae comillas.
@@ -113,7 +115,10 @@ public partial class YtDlpWindow : Window
 
         string? urlError = url == "" ? Loc.T("YtDlp.ErrUrlEmpty")
             : YtDlpRunner.IsValidUrl(url) ? null : Loc.T("YtDlp.ErrUrlInvalid");
-        string? folderError = CheckFolder(folder);
+        string? folderError;
+        _checkingFolder = true;
+        try { folderError = await CheckFolderAsync(folder); }
+        finally { _checkingFolder = false; }
         SetError(UrlError, urlError);
         SetError(FolderError, folderError);
         if (urlError is not null) { FocusUrl(); return; }
@@ -205,26 +210,31 @@ public partial class YtDlpWindow : Window
     /// <summary>
     /// null = sirve. Se exige ruta completa (una relativa caería donde vive el exe) y que exista: crear
     /// una carpeta por un error de tipeo esconde la descarga.
+    /// Fuera del hilo de UI y con tope: una carpeta de red caída tarda ~20s en contestar, y en este
+    /// hilo vive el hook global de teclado.
     /// </summary>
-    private static string? CheckFolder(string folder)
+    private static async Task<string?> CheckFolderAsync(string folder)
     {
         if (folder == "") return Loc.T("YtDlp.ErrFolderEmpty");
         if (!Path.IsPathFullyQualified(folder)) return Loc.T("YtDlp.ErrFolderRelative");
-        return Directory.Exists(folder) ? null : Loc.T("YtDlp.ErrFolderMissing");
+        var exists = Task.Run(() => Directory.Exists(folder));
+        if (await Task.WhenAny(exists, Task.Delay(TimeSpan.FromSeconds(4))) != exists)
+            return Loc.T("YtDlp.ErrFolderUnreachable");
+        return await exists ? null : Loc.T("YtDlp.ErrFolderMissing");
     }
 
-    private void Browse()
+    private async Task BrowseAsync()
     {
         string current = FolderBox.Text.Trim().Trim('"');
         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Loc.T("YtDlp.BrowseTitle") };
-        if (CheckFolder(current) is null) dialog.InitialDirectory = current;
+        if (await CheckFolderAsync(current) is null) dialog.InitialDirectory = current;
         if (dialog.ShowDialog(this) == true) FolderBox.Text = dialog.FolderName;
     }
 
-    private void OpenFolder()
+    private async Task OpenFolderAsync()
     {
         string folder = FolderBox.Text.Trim().Trim('"');
-        string? error = CheckFolder(folder);
+        string? error = await CheckFolderAsync(folder);
         SetError(FolderError, error);
         if (error is not null) { FolderBox.Focus(); return; }
         try { UnelevatedLauncher.StartShellTarget(Path.GetFullPath(folder)); }
@@ -287,12 +297,13 @@ public partial class YtDlpWindow : Window
         // Un video baja en varios archivos (imagen y sonido), así que se llega a 100% más de una vez:
         // sólo el final del proceso es "terminó".
         bool fileDone = p.Percent >= 100;
-        Progress.IsIndeterminate = fileDone;
-        Progress.Value = p.Percent;
+        Progress.IsIndeterminate = fileDone || p.Percent is null;
+        Progress.Value = p.Percent ?? 0;
         if (fileDone) { SetStatus(Loc.T("YtDlp.StatusFileDone")); return; }
 
-        string text = string.Format(Loc.T("YtDlp.StatusDownloading"),
-            p.Percent.ToString("0.0", CultureInfo.CurrentCulture));
+        string text = p.Percent is { } percent
+            ? string.Format(Loc.T("YtDlp.StatusDownloading"), percent.ToString("0.0", CultureInfo.CurrentCulture))
+            : string.Format(Loc.T("YtDlp.StatusDownloadingSize"), p.Downloaded);
         if (p.Speed != "") text += "  ·  " + p.Speed;
         if (p.Eta != "") text += "  ·  " + string.Format(Loc.T("YtDlp.StatusEta"), p.Eta);
         SetStatus(text);

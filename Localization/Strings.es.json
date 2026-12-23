@@ -1378,6 +1378,8 @@
   "YtDlp.ErrFolderEmpty": "Falta la carpeta de destino.",
   "YtDlp.ErrFolderRelative": "Escribe la ruta completa de la carpeta, por ejemplo C:\\Videos.",
   "YtDlp.ErrFolderMissing": "Esa carpeta no existe. Elige otra o créala primero.",
+  "YtDlp.ErrFolderUnreachable": "No se pudo acceder a la carpeta: no responde. Revisa la conexión o elige otra.",
+  "YtDlp.StatusDownloadingSize": "Descargando… {0}",
   "YtDlp.ErrBusy": "Ya hay una descarga en curso. Espera a que termine o cancélala para iniciar otra.",
   "YtDlp.HintIdle": "Enter descarga · Esc cierra",
   "YtDlp.HintRunning": "Esc minimiza la ventana: la descarga sigue en curso · Win+F6 la vuelve a mostrar",

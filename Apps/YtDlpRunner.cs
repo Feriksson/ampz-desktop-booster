@@ -24,19 +24,32 @@ public enum YtDlpOutcome
 
 public readonly record struct YtDlpResult(YtDlpOutcome Outcome, string Detail = "");
 
-/// <summary>Una línea de avance de yt-dlp. Speed / Eta van vacíos cuando todavía no los sabe.</summary>
-public readonly partial record struct YtDlpProgress(double Percent, string Speed, string Eta)
+/// <summary>
+/// Una línea de avance de yt-dlp. Speed / Eta van vacíos cuando todavía no los sabe. Percent es null
+/// si el servidor no informa el tamaño total: ahí sólo se conoce lo ya bajado (<c>Downloaded</c>).
+/// </summary>
+public readonly partial record struct YtDlpProgress(double? Percent, string Downloaded, string Speed, string Eta)
 {
     [GeneratedRegex(@"^\[download\]\s+(?<pct>\d+(?:\.\d+)?)%\s+of\b(?:.*?\bat\s+(?<speed>Unknown B/s|\S+))?(?:.*?\bETA\s+(?<eta>\S+))?")]
     private static partial Regex LineRegex();
 
+    // Sin tamaño total: «[download]   15.00KiB at  120.00KiB/s (00:00:01)».
+    [GeneratedRegex(@"^\[download\]\s+(?<size>\d+(?:\.\d+)?[KMGTPEZY]?i?B)\s+at\s+(?<speed>Unknown B/s|\S+)")]
+    private static partial Regex UnknownTotalRegex();
+
     public static bool TryParse(string line, out YtDlpProgress progress)
     {
         progress = default;
+        var u = UnknownTotalRegex().Match(line);
+        if (u.Success)
+        {
+            progress = new YtDlpProgress(null, u.Groups["size"].Value, Known(u.Groups["speed"].Value), "");
+            return true;
+        }
         var m = LineRegex().Match(line);
         if (!m.Success || !double.TryParse(m.Groups["pct"].Value, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out double pct)) return false;
-        progress = new YtDlpProgress(pct, Known(m.Groups["speed"].Value), Known(m.Groups["eta"].Value));
+        progress = new YtDlpProgress(pct, "", Known(m.Groups["speed"].Value), Known(m.Groups["eta"].Value));
         return true;
 
         static string Known(string v) => v.StartsWith("Unknown", StringComparison.Ordinal) ? "" : v;
@@ -119,7 +132,7 @@ public static partial class YtDlpRunner
         string log = Path.Combine(job, "log.txt"), done = Path.Combine(job, "done.txt");
         File.WriteAllText(urlFile, url + "\n", Utf8NoBom);
         // Barras normales: yt-dlp parsea el archivo como un shell y la invertida sería un escape.
-        File.WriteAllText(conf, $"-P \"{Forward(folder)}\"\n-a \"{Forward(urlFile)}\"\n", Utf8NoBom);
+        File.WriteAllText(conf, $"-P \"{EscapeVars(Forward(folder))}\"\n-a \"{Forward(urlFile)}\"\n", Utf8NoBom);
 
         if (cancel.IsCancellationRequested) return new YtDlpResult(YtDlpOutcome.Cancelled);
 
@@ -136,6 +149,10 @@ public static partial class YtDlpRunner
             CreateNoWindow = true,
             WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         };
+        // El yt-dlp.exe se desempaqueta en TEMP (~30 MB) y al cancelar muere sin borrarlo. Dentro de
+        // la carpeta del trabajo, se va con ella.
+        psi.Environment["TEMP"] = job;
+        psi.Environment["TMP"] = job;
 
         using Process? process = UnelevatedLauncher.Start(psi);
         // Retener el handle fija el PID: sin esto, un PID reciclado se leería como "sigue vivo".
@@ -181,6 +198,24 @@ public static partial class YtDlpRunner
     }
 
     private static string Forward(string path) => path.Replace('\\', '/');
+
+    /// <summary>
+    /// yt-dlp expande %VAR% y $VAR en la ruta (os.path.expandvars de Python): una carpeta llamada
+    /// «%OS%» terminaba siendo OTRA. Se escapan duplicándolos, salvo entre comillas simples, donde
+    /// esa función no expande nada y el doble quedaría literal.
+    /// </summary>
+    private static string EscapeVars(string path)
+    {
+        var sb = new StringBuilder(path.Length);
+        bool quoted = false;
+        foreach (char c in path)
+        {
+            if (c == '\'') quoted = !quoted;
+            sb.Append(c);
+            if (!quoted && c is ('%' or '$')) sb.Append(c);
+        }
+        return sb.ToString();
+    }
 
     private static bool HasExited(Process p)
     {

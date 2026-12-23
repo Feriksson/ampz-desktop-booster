@@ -1378,6 +1378,8 @@
   "YtDlp.ErrFolderEmpty": "The destination folder is missing.",
   "YtDlp.ErrFolderRelative": "Enter the full path of the folder, for example C:\\Videos.",
   "YtDlp.ErrFolderMissing": "That folder does not exist. Choose another one or create it first.",
+  "YtDlp.ErrFolderUnreachable": "The folder is not responding. Check the connection or choose another one.",
+  "YtDlp.StatusDownloadingSize": "Downloading… {0}",
   "YtDlp.ErrBusy": "A download is already running. Wait for it to finish or cancel it to start another one.",
   "YtDlp.HintIdle": "Enter downloads · Esc closes",
   "YtDlp.HintRunning": "Esc minimizes the window: the download keeps running · Win+F6 brings it back",
