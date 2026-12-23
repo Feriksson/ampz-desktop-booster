@@ -14,6 +14,7 @@ public enum WidgetKind
     Network,
     Battery,
     Ip,
+    Vram,
 }
 
 /// <summary>
@@ -27,6 +28,7 @@ public sealed class WidgetSettings
     public bool Date { get; set; } = false;
     public bool Cpu { get; set; } = false;
     public bool Ram { get; set; } = true;
+    public bool Vram { get; set; } = true;   // sin placa dedicada la barra no lo muestra igual
     public bool Network { get; set; } = false;
     public bool Battery { get; set; } = false;
 
@@ -54,6 +56,7 @@ public sealed class WidgetSettings
         WidgetKind.Date => Date,
         WidgetKind.Cpu => Cpu,
         WidgetKind.Ram => Ram,
+        WidgetKind.Vram => Vram,
         WidgetKind.Network => Network,
         WidgetKind.Battery => Battery,
         WidgetKind.Ip => Ip,
@@ -68,6 +71,7 @@ public sealed class WidgetSettings
             case WidgetKind.Date: Date = value; break;
             case WidgetKind.Cpu: Cpu = value; break;
             case WidgetKind.Ram: Ram = value; break;
+            case WidgetKind.Vram: Vram = value; break;
             case WidgetKind.Network: Network = value; break;
             case WidgetKind.Battery: Battery = value; break;
             case WidgetKind.Ip: Ip = value; break;

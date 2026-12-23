@@ -22,6 +22,7 @@ public sealed class TrayIconService : IDisposable
         (WidgetKind.Clock,   "Tray.WidgetClock"),
         (WidgetKind.Cpu,     "Tray.WidgetCpu"),
         (WidgetKind.Ram,     "Tray.WidgetRam"),
+        (WidgetKind.Vram,    "Tray.WidgetVram"),
         (WidgetKind.Network, "Tray.WidgetNetwork"),
         (WidgetKind.Ip,      "Tray.WidgetIp"),
         (WidgetKind.Battery, "Tray.WidgetBattery"),

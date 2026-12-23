@@ -1,0 +1,25 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Íconos vectoriales de Lucide (https://lucide.dev), licencia ISC, copiados de lucide-static 1.96.0.
+         La key es el nombre exacto del catálogo. La geometría se EXTRAE del SVG oficial, no se dibuja a
+         mano: son trazos sobre una caja de 24, así que se pintan con Stroke y sin Fill. -->
+
+    <GeometryGroup x:Key="lucide-cpu">
+        <PathGeometry Figures="M12 20v2 M12 2v2 M17 20v2 M17 2v2 M2 12h2 M2 17h2 M2 7h2 M20 12h2 M20 17h2 M20 7h2 M7 20v2 M7 2v2" />
+        <RectangleGeometry Rect="4,4,16,16" RadiusX="2" RadiusY="2" />
+        <RectangleGeometry Rect="8,8,8,8" RadiusX="1" RadiusY="1" />
+    </GeometryGroup>
+
+    <GeometryGroup x:Key="lucide-memory-stick">
+        <PathGeometry Figures="M12 12v-2 M12 18v-2 M16 12v-2 M16 18v-2 M2 11h1.5 M20 18v-2 M20.5 11H22 M4 18v-2 M8 12v-2 M8 18v-2" />
+        <RectangleGeometry Rect="2,6,20,10" RadiusX="2" RadiusY="2" />
+    </GeometryGroup>
+
+    <GeometryGroup x:Key="lucide-gpu">
+        <PathGeometry Figures="M2 17h18a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H2 M2 21V3 M7 17v3a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-3" />
+        <EllipseGeometry Center="16,11" RadiusX="2" RadiusY="2" />
+        <EllipseGeometry Center="8,11" RadiusX="2" RadiusY="2" />
+    </GeometryGroup>
+
+</ResourceDictionary>

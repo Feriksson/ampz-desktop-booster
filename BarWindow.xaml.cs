@@ -22,6 +22,7 @@ namespace AmpzDesktopBooster;
 public partial class BarWindow : Window
 {
     private readonly SystemMonitor _monitor = new();
+    private readonly VramMonitor _vram = new();
     private readonly WidgetSettings _settings = WidgetSettings.Load();
 
     // La marca del usuario (PNG + rótulo) que va al extremo izquierdo. Se recarga entera desde disco
@@ -222,6 +223,7 @@ public partial class BarWindow : Window
 
         CpuWidget.Visibility = Vis(_settings.Cpu);
         RamWidget.Visibility = Vis(_settings.Ram);
+        VramWidget.Visibility = Vis(_settings.Vram && _vram.Latest is not null);
         NetworkWidget.Visibility = Vis(_settings.Network);
         IpWidget.Visibility = Vis(_settings.Ip);
         BatteryWidget.Visibility = Vis(batteryVisible);
@@ -334,22 +336,28 @@ public partial class BarWindow : Window
         }
     }
 
+    /// <summary>Aire entre CPU, RAM y VRAM, que van sin separador.</summary>
+    private const double HardwareGap = 14.0;
+
     /// <summary>El separador del primer widget visible se oculta; los demás se muestran.</summary>
     private void FixUpSeparators()
     {
-        var blocks = new (UIElement Widget, Rectangle Separator)[]
+        var blocks = new (FrameworkElement Widget, Rectangle Separator)[]
         {
             // ⚠ Este orden debe COINCIDIR con el orden visual del XAML: de él sale qué widget es el
             // "primero visible" (el único que NO lleva separador a la izquierda). Si movés un bloque
             // en el XAML, movelo también acá o vas a ver un separador colgando en el borde.
-            (CpuWidget, CpuSeparator),
             (IpWidget, IpSeparator),
-            (UsageWidget, UsageSeparator),   // siempre visible: va a la izquierda de la RAM
+            (UsageWidget, UsageSeparator),   // siempre visible: va a la izquierda del grupo CPU/RAM/VRAM
+            (CpuWidget, CpuSeparator),
             (RamWidget, RamSeparator),
+            (VramWidget, VramSeparator),
             (NetworkWidget, NetworkSeparator),
             (BatteryWidget, BatterySeparator),
         };
 
+        // CPU, RAM y VRAM se leen como UN bloque: sólo el primero visible lleva la rayita, los otros aire.
+        bool hardwareFound = false;
         bool firstVisibleFound = false;
         foreach (var (widget, separator) in blocks)
         {
@@ -358,6 +366,11 @@ public partial class BarWindow : Window
             // El primero visible no lleva separador a la izquierda (queda colgando si no).
             separator.Visibility = firstVisibleFound ? Visibility.Visible : Visibility.Collapsed;
             firstVisibleFound = true;
+
+            if (widget != CpuWidget && widget != RamWidget && widget != VramWidget) continue;
+            widget.Margin = new Thickness(hardwareFound ? HardwareGap : 0, 0, 0, 0);
+            if (hardwareFound) separator.Visibility = Visibility.Collapsed;
+            hardwareFound = true;
         }
     }
 
@@ -388,6 +401,9 @@ public partial class BarWindow : Window
         if (_settings.Ram)
             RamText.Text = $"{s.RamUsedGb:0.0}/{s.RamTotalGb:0.0} GB";
 
+        if (_settings.Vram)
+            UpdateVram();
+
         if (_settings.Network)
         {
             NetDownText.Text = FormatSpeed(s.NetDownKbps);
@@ -413,6 +429,24 @@ public partial class BarWindow : Window
 
         // Tooltip del tray: resumen vivo de lo más útil (CPU/RAM siempre se calculan baratos).
         _tray?.SetTooltip($"Ampz Booster — CPU {s.CpuPercent:0}% · RAM {s.RamPercent:0}%");
+    }
+
+    /// <summary>
+    /// Pinta la última lectura y pide la siguiente (llega en segundo plano, para el próximo tick). El
+    /// bloque aparece recién cuando hay un dato: en un equipo sin placa dedicada no se ve nunca.
+    /// </summary>
+    private void UpdateVram()
+    {
+        _vram.RequestRefresh();
+
+        var latest = _vram.Latest;
+        if (latest is { } v)
+            VramText.Text = $"{v.UsedGb:0.0}/{v.TotalGb:0.0} GB";
+
+        var visibility = Vis(latest is not null);
+        if (VramWidget.Visibility == visibility) return;
+        VramWidget.Visibility = visibility;
+        FixUpSeparators();
     }
 
     private static string FormatSpeed(double kbps)

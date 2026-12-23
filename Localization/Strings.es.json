@@ -288,6 +288,9 @@
   "Config.ResetAllTitle": "Restablecer todo",
 
   "Bar.TaskWidgetTooltip": "Tarea activa — click para ver el detalle",
+  "Bar.CpuTooltip": "Uso del procesador",
+  "Bar.RamTooltip": "Memoria RAM usada / total",
+  "Bar.VramTooltip": "Memoria de video (VRAM) usada / total",
   "Bar.IpLocalTooltip": "IP local de red (LAN) — click para copiar",
   "Bar.IpPublicTooltip": "IP pública (WAN) — click para copiar",
   "Bar.UsageNoData": "— sin datos",
@@ -1293,6 +1296,7 @@
   "Tray.WidgetClock": "Hora y fecha",
   "Tray.WidgetCpu": "CPU",
   "Tray.WidgetRam": "RAM",
+  "Tray.WidgetVram": "VRAM",
   "Tray.WidgetNetwork": "Red",
   "Tray.WidgetIp": "IPs (LAN / pública)",
   "Tray.WidgetBattery": "Batería",

@@ -65,13 +65,6 @@
             <!-- ===== Derecha: widgets de sistema (cada uno con su separador) ===== -->
             <StackPanel x:Name="RightPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
 
-                <!-- CPU -->
-                <StackPanel x:Name="CpuWidget" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Rectangle x:Name="CpuSeparator" Width="1" Height="16" Fill="{StaticResource Separator}" Margin="14,0" />
-                    <TextBlock Text="CPU" Style="{StaticResource WidgetLabel}" Margin="0,0,5,0" Foreground="{StaticResource Accent}" />
-                    <TextBlock x:Name="CpuText" Style="{StaticResource WidgetValue}" Width="42" TextAlignment="Right" />
-                </StackPanel>
-
                 <!-- IPs: local (LAN) y pública (WAN), en ese orden y SIN rótulos — el formato de la
                      IP ya las distingue de un vistazo y los labels sólo comían ancho. Cuál es cuál
                      lo aclara el tooltip de cada una, que es donde corresponde: ayuda si dudás, no
@@ -150,10 +143,29 @@
                     <TextBlock x:Name="UsageStatus" Style="{StaticResource WidgetLabel}" Visibility="Collapsed" />
                 </StackPanel>
 
-                <!-- RAM (sin label: el "GB" ya deja claro qué es) -->
-                <StackPanel x:Name="RamWidget" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- CPU, RAM y VRAM van juntas: entre ellas hay aire y no separador (ver FixUpSeparators). -->
+                <StackPanel x:Name="CpuWidget" Orientation="Horizontal" VerticalAlignment="Center"
+                            Background="Transparent" ToolTip="{loc:Translate Bar.CpuTooltip}">
+                    <Rectangle x:Name="CpuSeparator" Width="1" Height="16" Fill="{StaticResource Separator}" Margin="14,0" />
+                    <Path Data="{StaticResource lucide-cpu}" Style="{StaticResource WidgetGlyph}" />
+                    <TextBlock x:Name="CpuText" Style="{StaticResource WidgetValue}" Width="42" TextAlignment="Right" />
+                </StackPanel>
+
+                <!-- RAM. Sin label: la distingue de la VRAM el ícono, y el tooltip la nombra. -->
+                <StackPanel x:Name="RamWidget" Orientation="Horizontal" VerticalAlignment="Center"
+                            Background="Transparent" ToolTip="{loc:Translate Bar.RamTooltip}">
                     <Rectangle x:Name="RamSeparator" Width="1" Height="16" Fill="{StaticResource Separator}" Margin="14,0" />
+                    <Path Data="{StaticResource lucide-memory-stick}" Style="{StaticResource WidgetGlyph}" />
                     <TextBlock x:Name="RamText" Style="{StaticResource WidgetValue}" />
+                </StackPanel>
+
+                <!-- VRAM: oculta hasta la primera lectura, y siempre si no hay placa con memoria propia. -->
+                <StackPanel x:Name="VramWidget" Orientation="Horizontal" VerticalAlignment="Center"
+                            Visibility="Collapsed"
+                            Background="Transparent" ToolTip="{loc:Translate Bar.VramTooltip}">
+                    <Rectangle x:Name="VramSeparator" Width="1" Height="16" Fill="{StaticResource Separator}" Margin="14,0" />
+                    <Path Data="{StaticResource lucide-gpu}" Style="{StaticResource WidgetGlyph}" />
+                    <TextBlock x:Name="VramText" Style="{StaticResource WidgetValue}" />
                 </StackPanel>
 
                 <!-- Red -->

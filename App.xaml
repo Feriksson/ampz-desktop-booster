@@ -4,6 +4,10 @@
              xmlns:local="clr-namespace:AmpzDesktopBooster"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Themes/LucideIcons.xaml" />
+        </ResourceDictionary.MergedDictionaries>
 
         <!-- Paleta: dark, sobria. Cambiá estos colores y cambia toda la barra. -->
         <SolidColorBrush x:Key="BarBackground" Color="#E6151515" />
@@ -41,5 +45,22 @@
             <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
         </Style>
 
+        <!-- Ícono vectorial de un widget (geometrías de Themes/LucideIcons.xaml). -->
+        <Style x:Key="WidgetGlyph" TargetType="Path">
+            <Setter Property="Stroke" Value="{StaticResource Accent}" />
+            <Setter Property="StrokeThickness" Value="1.1" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
+            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Height" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <!-- La barra redondea el layout a píxeles enteros; en trazos tan finos eso los deforma. -->
+            <Setter Property="SnapsToDevicePixels" Value="False" />
+        </Style>
+
+        </ResourceDictionary>
     </Application.Resources>
 </Application>
