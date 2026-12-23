@@ -191,27 +191,65 @@ public sealed class ClaudeUsageProvider : IUsageProvider
     }
 
     /// <summary>
-    /// Plan legible desde la credencial local (sin request extra): "default_claude_max_5x" → "Max 5x".
+    /// Plan legible, de lo que Claude Code guarda en disco (sin request extra).
+    ///
+    /// ⚠ Primero el PERFIL (~/.claude.json) y recién después la credencial. El rateLimitTier de
+    /// .credentials.json se escribe al iniciar sesión y NO se actualiza al cambiar de plan: renovar el
+    /// token lo arrastra igual. Tras subir de Max 5x a Ultra seguía diciendo "max_5x", mientras que el
+    /// perfil, que Claude Code vuelve a pedir solo, ya traía el plan nuevo.
     /// </summary>
-    private static string? ReadPlanLabel()
+    private static string? ReadPlanLabel() => ReadProfilePlan() ?? ReadCredentialPlan();
+
+    private static string? ReadProfilePlan()
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(ProfilePath));
+            if (!doc.RootElement.TryGetProperty("oauthAccount", out var account) ||
+                account.ValueKind != JsonValueKind.Object)
+                return null;
+
+            string? fromTier = TierLabel(ReadString(account, "userRateLimitTier")
+                                         ?? ReadString(account, "organizationRateLimitTier"));
+            string? name = ReadString(account, "planDisplayName");
+
+            // "Max" a secas no dice cuál de los dos es: ahí gana el tier, que trae el multiplicador.
+            if (name is null || (name == "Max" && fromTier is not null)) return fromTier;
+            return name;
+        }
+        catch { return null; }
+    }
+
+    private static string? ReadCredentialPlan()
     {
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(CredentialsPath));
-            if (doc.RootElement.TryGetProperty("claudeAiOauth", out var oauth) &&
-                oauth.TryGetProperty("rateLimitTier", out var tier) &&
-                tier.ValueKind == JsonValueKind.String)
-            {
-                var t = tier.GetString() ?? "";
-                if (t.Contains("max_20x")) return "Max 20x";
-                if (t.Contains("max_5x")) return "Max 5x";
-                if (t.Contains("pro")) return "Pro";
-                return t; // tier desconocido → lo mostramos crudo, mejor que nada
-            }
+            return doc.RootElement.TryGetProperty("claudeAiOauth", out var oauth)
+                ? TierLabel(ReadString(oauth, "rateLimitTier"))
+                : null;
         }
-        catch { }
-        return null;
+        catch { return null; }
     }
+
+    /// <summary>"default_claude_max_5x" → "Max 5x". Un tier desconocido se muestra crudo.</summary>
+    private static string? TierLabel(string? tier) => tier switch
+    {
+        null => null,
+        _ when tier.Contains("max_20x") => "Max 20x",
+        _ when tier.Contains("max_5x") => "Max 5x",
+        _ when tier.Contains("pro") => "Pro",
+        _ => tier,
+    };
+
+    private static string? ReadString(JsonElement obj, string key) =>
+        obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(v.GetString())
+            ? v.GetString()
+            : null;
+
+    private static string ProfilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude.json");
 
     private static string CredentialsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
